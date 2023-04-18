@@ -1,10 +1,11 @@
-# setup duckdns.org
+# DDNS
+## duckdns.org
 
 - Create free account [duckdns.org](https://www.duckdns.org/)
 - Add `sub-domain`
 - Replace `<sub-domain>` in the following files with created `sub-domain`
 
-## .env
+### .env
 
 ```envrc
 ## GLOBAL VARIABLES ###
@@ -23,7 +24,7 @@ DOMAIN=<sub-domain>.duckdns.org
 # PGID=
 ```
 
-## ddclient.conf
+### ddclient.conf
 
 - NOTE: might need to `sudo chown -R <user>:<user> ddns` first
 
