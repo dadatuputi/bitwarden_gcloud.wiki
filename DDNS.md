@@ -3,7 +3,7 @@
 - Create free account [duckdns.org](https://www.duckdns.org/)
 - Add `sub-domain`
 - Replace `<sub-domain>` in the following files with created `sub-domain`
-- Replace `<token>` in the following files with created the account `token`
+- Replace `<token>` in the following files with the account `token`
 
 ## .env
 
