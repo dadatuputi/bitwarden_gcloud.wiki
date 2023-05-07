@@ -47,3 +47,29 @@ password=<token>
 protocol=duckdns
 <sub-domain>.duckdns.org
 ```
+
+# Namecheap DynamicDNS
+
+### Provider configuration
+Set up a dynamic DNS record. This can be found when you go to manage your domain, then click through to the menu "Advanced DNS"
+![image](https://user-images.githubusercontent.com/36272822/236703287-e30071dc-934b-4df1-97f1-41470c27071e.png)
+
+You can then create a dynamic record at the bottom of the screen:  
+![image](https://user-images.githubusercontent.com/36272822/236703356-9a113305-6d18-4dd3-9bc9-8649a81d19c0.png)
+
+### .env
+Make sure to set up `DOMAIN=<your_subdomian>.<your_domain>`
+
+### ddclient.conf
+You can then set up ddclient.conf to use namecheap dynamic DNS.
+
+```conf
+# ddclient.conf
+use=web, web=dnamicdns.park-your-domain.com/getip
+protocol=namecheap,                             \
+server=dynamicdns.park-your-domain.com          \
+login=<your_domain>,                            \
+password=<password_provided>                    \
+<domain_or_subdomain>
+```
+Namecheap's support article for ddclient configuration: https://www.namecheap.com/support/knowledgebase/article.aspx/583/11/how-do-i-configure-ddclient/
