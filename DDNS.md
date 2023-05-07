@@ -51,7 +51,7 @@ protocol=duckdns
 # Namecheap DynamicDNS
 
 ### Provider configuration
-Set up a dynamic DNS record. This can be found when you go to manage your domain, then click through to the menu "Advanced DNS"
+Set up a dynamic DNS record. This can be found when you go to manage your domain, then click through to the menu "Advanced DNS"  
 ![image](https://user-images.githubusercontent.com/36272822/236703287-e30071dc-934b-4df1-97f1-41470c27071e.png)
 
 You can then create a dynamic record at the bottom of the screen:  
