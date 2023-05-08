@@ -57,8 +57,10 @@ Set up a dynamic DNS record. This can be found when you go to manage your domain
 You can then create a dynamic record at the bottom of the screen:  
 ![image](https://user-images.githubusercontent.com/36272822/236703356-9a113305-6d18-4dd3-9bc9-8649a81d19c0.png)
 
+Whatever you enter into the "Host" field will become `<your_subdomain>`.
+
 ### .env
-Make sure to set up `DOMAIN=<your_subdomian>.<your_domain>`
+Make sure to set up `DOMAIN=<your_subdomian>.<your_domain>.<your_tld>`
 
 ### ddclient.conf
 You can then set up ddclient.conf to use namecheap dynamic DNS.
@@ -70,6 +72,6 @@ protocol=namecheap,                             \
 server=dynamicdns.park-your-domain.com          \
 login=<your_domain>,                            \
 password=<password_provided>                    \
-<domain_or_subdomain>
+<subdomain>
 ```
 Namecheap's support article for ddclient configuration: https://www.namecheap.com/support/knowledgebase/article.aspx/583/11/how-do-i-configure-ddclient/
