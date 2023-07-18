@@ -34,7 +34,7 @@ $ gcloud compute firewall-rules create bitwarden-http-ingress --action allow --t
 $ gcloud compute firewall-rules create bitwarden-https-ingress --action allow --target-tags https-server --rules tcp:443
 ```
 
-# 2: Pull and Configure Project
+# Step 2: Pull and Configure Project
 
 Enter a shell on the new instance and clone this repo:
 
