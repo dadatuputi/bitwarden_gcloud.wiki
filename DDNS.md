@@ -1,5 +1,7 @@
 # Configuring DDNS
 
+_DDNS is optional in the sense that you can manually set your DNS record to your ephemeral address, but I don’t know how often Google gives you a new address. Furthermore, LetsEncrypt has a problem with some DDNS providers, so having a real DNS provider like Cloudflare, etc, may be necessary._
+
 Dynamic DNS is supported using [ddclient](https://github.com/ddclient/ddclient) through the [ddclient docker container](https://github.com/linuxserver/docker-ddclient). The ddclient container provides a configuration file at `ddns/ddclient.conf` that you must edit to work with your particular DNS provider. Their [GitHub repo here](https://github.com/ddclient/ddclient) contains documentation on configuring ddclient and the ddclient.conf file.
 
 Note: `ddclient.conf` is created automatically in the `ddns/` directory by the ddns container when it is run the first time, and any changes made to this configuration file will automatically be read in by the ddns container, no need to stop and start the container; you will see this shown in the logs.
