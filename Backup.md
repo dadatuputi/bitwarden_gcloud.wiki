@@ -1,0 +1,39 @@
+There is rudimentary support for backups provided by default and configured for the most part in the `.env` file. Look for the Bitwarden Backup Options section.
+
+When a `BACKUP` method is enabled in `.env`, backup will run on a regular interval (daily at midnight by default) and keep 30 days (default) of backups in the `bitwarden/backups` directory. The script will back up the following resources (based on [this documentation](https://github.com/dani-garcia/vaultwarden/wiki/Backing-up-your-vault)):
+
+- `db.sqlite3` - encrypted database
+- `bitwarden/attachments` - attachments directory
+- `bitwarden/sends` - sends directory
+- `config.json` - file with configuration settings (if it exists)
+- `rsa_key*` - keys for logged in users
+
+There are three backup methods:
+
+1. `local` - backup to the local directory only on the designated interval. You may want to use this if you have your own backup method in mind to synchronize bitwarden/backups
+2. `email` - email the latest backup
+3. `rclone` - synchronize the entire backup directory to a cloud storage service. This is the most powerful method but requires the most initial setup time
+
+# Bitwarden Local Backups
+
+This is the simplest method and will maintain a directory of backups and optionally email you when the job is complete.
+
+# Bitwarden Email Backups
+
+This backup method uses the SMTP settings provided to Bitwarden, so ensure that those variables are populated with correct values. The email default values provide a daily gzipped backup to your e-mail. This backs up the attachments and sends folders, so it could get quite large and may not be suitable for users who use attachments and sends.
+
+# Bitwarden Rclone Backups
+
+This method is more powerful and a better option for users with large backups. To configure rclone, either provide a working configuration file at bitwarden/rclone.conf or create one using the following command from your gcloud shell while bitwarden is running:
+
+`sudo docker exec -it bitwarden ash -c 'rclone config --config $BACKUP_RCLONE_CONF'`
+
+Follow the instructions at [Rclone Remote Setup](https://rclone.org/remote_setup/). Rclone will guide you through the configuration steps. You will likely need to download rclone on a host with a gui, however rclone does not require installation so this step is easier than it sounds.
+
+# Testing Backup
+
+Your backup should run at the next cron job, however you may test it from the Google cloud shell with the following command, replacing `<local|email|rclone>` with the backup method you would like to test:
+
+`sudo docker exec -it bitwarden ash /backup.sh <local|email|rclone>`
+
+Look at the log files if you run into issues, and ensure that the appropriate environmental variables are set correctly.
