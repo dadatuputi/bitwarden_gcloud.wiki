@@ -67,23 +67,37 @@ docker-compose version 1.25.5, build 8a1c60f
 
 Copy the provided `.env.template` to `.env`. This file is self-documented and requires certain values such as a domain name, Cloudflare API tokens, etc. 
 
-- [Configure Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup)
+## Required Configuration Options
+
+- [Configure DDNS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/DDNS)
 
 ## Optional Configuration Options
 
+- [Configure Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup)
 - [Configure `fail2ban` (_optional_)](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Fail2ban)
 - [Configure Country-wide Blocking (_optional_)](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Countryblock)
 - [Configure Automatic Rebooting After Updates (_optional_)](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Automatic-Restarts)
 
 # Step 3: Start Services
 
-To start up, use `docker-compose`:
+To start up for the first time, use `docker-compose`:
 
 ```bash
 $ docker-compose up
 ```
 
-You can now use your browser to visit your personal Vaultwarden instance at wherever your `DOMAIN` env var is set. 
+You should see the caddy service attempt to use ACME to auto-negotiate a Let’s Encrypt SSL cert. After some time, it should complete its negotiation and issue you a certificate. 
+
+Confirm that you can now use your browser to visit your personal Vaultwarden instance at wherever your `DOMAIN` env var is set. If you have issues, look at the log that `docker-compose` is logging to the console. 
+
+---
+
+# Troubleshooting
+
+If you run into issues, such as containers not starting, the following commands will be helpful:
+
+- `docker ps` - this will show what containers are running, or if one of them has failed
+- `docker-compose logs <container name>` - this will show the recent logs for the container name (or all containers if you omit the name) and is very useful in troubleshooting
 
 ---
 
