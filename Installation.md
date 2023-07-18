@@ -4,6 +4,8 @@ Bitwarden installation optimized for Google Cloud's 'always free' e2-micro compu
 
 This is a quick-start guide. This project was originally discussed [here](https://bradford.la/2020/self-host-bitwarden-on-google-cloud).
 
+---
+
 # Step 0: Pre-requisites
 
 Before you start, ensure you have the following:
@@ -14,6 +16,8 @@ Before you start, ensure you have the following:
   - Any ddclient-compatible dns provider is supported: see [DDNS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/DDNS)
 
 > Note: If you are using a f1-micro instance (before August 2021), see [here](https://github.com/dadatuputi/bitwarden_gcloud/wiki/f1%E2%80%90micro-to-e2%E2%80%90micro-Migration) for instructions to migrate to e2-micro
+
+---
 
 # Step 1: Set up Google Cloud
 
@@ -42,6 +46,7 @@ $ gcloud compute firewall-rules create bitwarden-https-ingress --action allow --
 
 # Step 2: Pull and Configure Project
 
+---
 Enter a shell on the new instance and clone this repo:
 
 ```bash
@@ -80,6 +85,7 @@ $ docker-compose up
 
 You can now use your browser to visit your personal Vaultwarden instance at wherever your `DOMAIN` env var is set. 
 
+---
 
 # Notes
 For a pure Cloudflare approach, see [this issue](https://github.com/dadatuputi/bitwarden_gcloud/issues/5).
