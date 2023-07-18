@@ -1,4 +1,4 @@
-# 0: Pre-requisites
+# Step 0: Pre-requisites
 
 Before you start, ensure you have the following:
 
@@ -9,7 +9,7 @@ Before you start, ensure you have the following:
 
 > Note: If you are using a f1-micro instance (before August 2021), see [here](https://github.com/dadatuputi/bitwarden_gcloud/wiki/f1%E2%80%90micro-to-e2%E2%80%90micro-Migration) for instructions to migrate to e2-micro
 
-# 1: Set up Google Cloud `e2-micro` Compute Engine Instance
+# Step 1: Set up Google Cloud `e2-micro` Compute Engine Instance
 
 Google Cloud offers an '[always free](https://cloud.google.com/free/)' tier of their Compute Engine with one virtual core and ~600 MB of RAM (about 150 MB free depending on which OS you installed). [Vaultwarden](https://github.com/dani-garcia/vaultwarden) runs well under these constraints; it's written in Rust and an ideal candidate for a micro instance. 
 
@@ -64,7 +64,7 @@ Copy the provided `.env.template` to `.env`. This file is self-documented and re
 - [Configure Country-wide Blocking (_optional_)](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Countryblock)
 - [Configure Automatic Rebooting After Updates (_optional_)](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Automatic-Restarts)
 
-# 3: Start Services
+# Step 3: Start Services
 
 To start up, use `docker-compose`:
 
