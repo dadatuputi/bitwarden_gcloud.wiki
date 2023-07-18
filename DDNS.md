@@ -1,11 +1,35 @@
-# duckdns.org
+# Configuring DDNS
+
+Dynamic DNS is supported using [ddclient](https://github.com/ddclient/ddclient) through the [ddclient docker container](https://github.com/linuxserver/docker-ddclient). The ddclient container provides a configuration file at `ddns/ddclient.conf` that you must edit to work with your particular DNS provider. Their [GitHub repo here](https://github.com/ddclient/ddclient) contains documentation on configuring ddclient and the ddclient.conf file.
+
+Note: `ddclient.conf` is created automatically in the `ddns/` directory by the ddns container when it is run the first time, and any changes made to this configuration file will automatically be read in by the ddns container, no need to stop and start the container; you will see this shown in the logs.
+
+# DDNS Providers
+
+## Cloudflare
+Edit `ddns/ddclient.conf` and add the following lines:
+
+```
+use=web, web=checkip.dyndns.org/, web-skip='IP Address' # found after IP Address
+protocol=cloudflare
+zone=<your cloudflare site / base URL / e.g. example.com>
+ttl=0
+login=<your e-mail>
+password=<GLOBAL API KEY FOUND UNDER [MY PROFILE]-> [API TOKENS] IN CLOUDFLARE>
+<your bitwarden site subdomain / e.g. bw.example.com>
+```
+
+[Newer commits](https://github.com/ddclient/ddclient/commit/18cc3a99e9e8bf8cb6b5b557becd5d0988f080b6#diff-bbaf0dd5285f4a352ef8f0e395bf6ad3) to `ddclient` support API tokens which are a better choice than a global key.
+
+
+## duckdns.org
 
 - Create free account [duckdns.org](https://www.duckdns.org/)
 - Add `sub-domain`
 - Replace `<sub-domain>` in the following files with created `sub-domain`
 - Replace `<token>` in the following files with the account `token`
 
-## .env
+### .env
 
 ```envrc
 ## GLOBAL VARIABLES ###
@@ -24,7 +48,7 @@ DOMAIN=<sub-domain>.duckdns.org
 # PGID=
 ```
 
-## ddclient.conf
+### ddclient.conf
 
 - NOTE: might need to `sudo chown -R <user>:<user> ddns` first
 
@@ -48,7 +72,7 @@ protocol=duckdns
 <sub-domain>.duckdns.org
 ```
 
-# Namecheap DynamicDNS
+## Namecheap DynamicDNS
 
 ### Provider configuration
 Set up a dynamic DNS record. This can be found when you go to manage your domain, then click through to the menu "Advanced DNS"  
