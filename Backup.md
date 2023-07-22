@@ -14,6 +14,8 @@ There are three backup methods:
 2. `email` - email the latest backup
 3. `rclone` - synchronize the entire backup directory to a cloud storage service. This is the most powerful method but requires the most initial setup time
 
+You may set any combination of these separated by a comma, for example: `BACKUP=email,rclone`
+
 # Bitwarden Local Backups
 
 This is the simplest method and will maintain a directory of backups and optionally email you when the job is complete.
