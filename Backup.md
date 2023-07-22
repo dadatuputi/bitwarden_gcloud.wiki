@@ -28,9 +28,25 @@ This backup method uses the SMTP settings provided to Bitwarden, so ensure that 
 
 This method is more powerful and a better option for users with large backups. To configure rclone, either provide a working configuration file at bitwarden/rclone.conf or create one using the following command from your gcloud shell while bitwarden is running:
 
-`sudo docker exec -it bitwarden ash -c 'rclone config --config $BACKUP_RCLONE_CONF'`
+`sudo docker exec -it backup ash -c 'rclone config --config $BACKUP_RCLONE_CONF'`
 
-Follow the instructions at [Rclone Remote Setup](https://rclone.org/remote_setup/). Rclone will guide you through the configuration steps. You will likely need to download rclone on a host with a gui, however rclone does not require installation so this step is easier than it sounds.
+Follow the instructions at [Rclone Remote Setup](https://rclone.org/remote_setup/). Rclone will guide you through the configuration steps. You may need to download rclone on a host with a gui to authenticate with some cloud providers, however rclone does not require installation so that process is easier than it sounds.
+
+## Troubleshooting Rclone Creation
+
+> If you have error `failed to create temp file for new config`:
+>
+> Check `BACKUP_RCLONE_CONF` in `.env` is using the old location (`/data/rclone.conf`). If so, update `.env` with
+>
+> ```bash
+> sed -i 's|BACKUP_RCLONE_CONF=/data/rclone.conf|BACKUP_RCLONE_CONF=/data/rclone/rclone.conf|g' .env
+> ```
+>
+> and move `rclone.conf`:
+>
+> ```bash
+> mkdir -p bitwarden/rclone && sudo mv bitwarden/rclone.conf bitwarden/rclone/rclone.conf
+> ```
 
 # Testing Backup
 
