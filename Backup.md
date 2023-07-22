@@ -36,7 +36,7 @@ Follow the instructions at [Rclone Remote Setup](https://rclone.org/remote_setup
 
 > If you have error `failed to create temp file for new config`:
 >
-> Check `BACKUP_RCLONE_CONF` in `.env` is using the old location (`/data/rclone.conf`). If so, update `.env` with
+> Check if `BACKUP_RCLONE_CONF` in `.env` is using the old location (`/data/rclone.conf`). If so, update `.env` with
 >
 > ```bash
 > sed -i 's|BACKUP_RCLONE_CONF=/data/rclone.conf|BACKUP_RCLONE_CONF=/data/rclone/rclone.conf|g' .env
