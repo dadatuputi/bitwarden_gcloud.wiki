@@ -52,6 +52,6 @@ Follow the instructions at [Rclone Remote Setup](https://rclone.org/remote_setup
 
 Your backup should run at the next cron job, however you may test it from the Google cloud shell with the following command, replacing `<local|email|rclone>` with the backup method you would like to test:
 
-`sudo docker exec -it bitwarden ash /backup.sh <local|email|rclone>`
+`sudo docker exec -it backup ash /backup.sh <local|email|rclone>`
 
 Look at the log files if you run into issues, and ensure that the appropriate environmental variables are set correctly.
