@@ -47,6 +47,8 @@ Follow the instructions at [Rclone Remote Setup](https://rclone.org/remote_setup
 > ```bash
 > mkdir -p bitwarden/rclone && sudo mv bitwarden/rclone.conf bitwarden/rclone/rclone.conf
 > ```
+>
+> If, after those troubleshooting steps, there is still an issue reading or writing the new `rclone.conf` location, consider checking the folder permissions. It's also possible to set up a symlink between the previous configuration location and the new configuration location. See [https://github.com/dadatuputi/bwgc_backup/issues/2] for more details or questions.
 
 # Testing Backup
 
