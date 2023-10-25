@@ -7,6 +7,7 @@ When a `BACKUP` method is enabled in `.env`, backup will run on a regular interv
 - `bitwarden/sends` - sends directory
 - `config.json` - file with configuration settings (if it exists)
 - `rsa_key*` - keys for logged in users
+- `.env` - only if BACKUP_ENV is `true`. Recommend encrypting the backup in this case. 
 
 There are three backup methods:
 
