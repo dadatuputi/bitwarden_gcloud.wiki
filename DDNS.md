@@ -23,6 +23,13 @@ password=<GLOBAL API KEY FOUND UNDER [MY PROFILE]-> [API TOKENS] IN CLOUDFLARE>
 
 [Newer commits](https://github.com/ddclient/ddclient/commit/18cc3a99e9e8bf8cb6b5b557becd5d0988f080b6#diff-bbaf0dd5285f4a352ef8f0e395bf6ad3) to `ddclient` support API tokens which are a better choice than a global key.
 
+Note: if you use Cloudflare's proxying functionality, you need to change the `Caddyfile` to reflect [their header configuration](https://developers.cloudflare.com/support/troubleshooting/restoring-visitor-ips/restoring-original-visitor-ips/):
+
+```
+header_up X-Real-IP {http.request.header.Cf-Connecting-Ip}
+```
+
+where the last `Ip` is *not* all uppercase due to [the way Caddy works](https://caddy.community/t/forward-auth-copy-headers-value-not-replaced/16998/4).
 
 ## duckdns.org
 
