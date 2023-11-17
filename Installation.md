@@ -59,8 +59,8 @@ Set up the docker-compose alias by using the included script:
 ```bash
 $ sh utilities/install-alias.sh
 $ source ~/.bashrc
-$ docker-compose --version
-docker-compose version 1.25.5, build 8a1c60f
+$ docker-compose version
+Docker Compose version v2.23.0
 ```
 
 ## Configure Environmental Variables with `.env`
