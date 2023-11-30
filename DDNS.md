@@ -100,7 +100,7 @@ You can then set up ddclient.conf to use namecheap dynamic DNS.
 
 ```conf
 # ddclient.conf
-use=web, web=dnamicdns.park-your-domain.com/getip
+use=web, web=dynamicdns.park-your-domain.com/getip
 protocol=namecheap,                             \
 server=dynamicdns.park-your-domain.com          \
 login=<your_domain>,                            \
