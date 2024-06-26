@@ -58,3 +58,7 @@ Your backup should run at the next cron job, however you may test it from the Go
 `sudo docker exec -it backup ash /backup.sh <local|email|rclone>`
 
 Look at the log files if you run into issues, and ensure that the appropriate environmental variables are set correctly.
+
+To decrypt an encrypted backup (.aes256), first decrypt using openssl:
+
+`openssl enc -d -aes256 -salt -pbkdf2 -pass pass:<password> -in $FILE.tar.gz.aes256 -out $FILE.tar.gz`
