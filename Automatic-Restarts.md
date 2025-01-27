@@ -1,23 +1,74 @@
-Container-Optimized OS will automatically update itself, but the update will only be applied after a reboot. In order to ensure that you are using the most current operating system software, you can set a boot script that waits until an update has been applied to schedule a reboot.
+# Automatic Updates and Reboot Configuration for Container-Optimized OS
 
-Before you start, ensure you have `compute-rw` scope for your bitwarden compute vm. If you used the `gcloud` command above, it includes that scope. If not, go to your Google Cloud console and edit the "Cloud API access scopes" to have "Compute Engine" show "Read Write". You need to shut down your compute vm in order to change this.
+Container-Optimized OS handles automatic updates independently, but requires a reboot to apply them. This guide explains how to set up automatic reboots when updates are available.
 
-Modify the script to set your local timezone and the time to schedule reboots: set the `TZ=` and `TIME=` variables in `utilities/reboot-on-update.sh`. By default the script will schedule reboots for 06:00 UTC. 
+## Setup Instructions
 
-From within your compute vm console, type the command `toolbox`. From within `toolbox`, find the `utilities` folder within `bitwarden_gcloud`. `toolbox` mounts the host filesystem under `/media/root`, so go there to find the folder. It will likely be in `/media/root/home/<google account name>/bitwarden_gcloud/utilities` - `cd` to that folder.
+### 1. Get the Script
+Download the [`reboot-on-update.sh`](https://github.com/dadatuputi/bitwarden_gcloud/raw/master/utilities/reboot-on-update.sh) script from the repository.
 
-Next, use `gcloud` to add the `reboot-on-update.sh` script to your vm's boot script metadata with the `add-metadata` [command](https://cloud.google.com/compute/docs/startupscript#startupscriptrunninginstances):
+![image](https://github.com/user-attachments/assets/65719a04-8c97-49b4-b79a-7125993ab31e)
 
+### 2. Customize Settings (Optional)
+Open the script to modify these variables if needed:
+- `TZ`: Your local timezone
+- `TIME`: Preferred reboot time (default: 06:00 UTC)
+
+### 3. Upload the Script
+1. Open your Google Cloud Console
+2. Navigate to Compute Engine
+3. Launch Cloud Shell Terminal
+4. Use the upload feature:
+   - Click the three-dot menu and select "Upload file"
+![image](https://github.com/user-attachments/assets/45169949-9b6b-46e0-9f58-b7d6fa144d53)
+   - Click "Choose Files" and find `reboot-on-update.sh` 
+![image](https://github.com/user-attachments/assets/be0b410b-d3b1-4d45-8775-6939b65ef300)
+
+### 4. Configure VM Startup
+Apply the script to your instance:
 ```bash
 gcloud compute instances add-metadata <instance> --metadata-from-file startup-script=reboot-on-update.sh
 ```
 
-You can confirm that your startup script has been added in your instance details under "Custom metadata" on the Compute Engine Console. 
+![image](https://github.com/user-attachments/assets/7b356351-9491-4243-adf9-43e1a0e4931b)
 
-Next, restart your vm with the command `$ sudo reboot`. Once your vm has rebooted, you can confirm that the startup script was run with the command:
 
+### 5. Verify Configuration
+1. Check your instance details in Compute Engine Console
+2. Look for the script under "Custom metadata"
+![image](https://github.com/user-attachments/assets/f690cca5-9983-4a00-8f07-c45c00cae0ce)
+3. Restart your VM
+4. Verify the script is running:
 ```bash
-$ sudo journalctl -u google-startup-scripts.service
+sudo journalctl -u google-startup-scripts.service
+...
+-- Boot f2e728002c611111902f2b9ddf59a696 --
+Jan 27 16:01:48 bitwarden systemd[1]: Starting google-startup-scripts.service...
+Jan 27 16:01:54 bitwarden google_metadata_script_runner[1592]: Starting startup scripts (version 20230726.00).
+Jan 27 16:01:54 bitwarden google_metadata_script_runner[1592]: Found startup-script in metadata.
+
+bitwarden ~ $ ps aux | grep startup
+root         518  0.0  0.5   7220  5856 ?        Ss   16:01   0:00 sshd: /usr/sbin/sshd -D -e [listener] 0 of 10-100 startups
+root        1592  0.0  1.7 1239276 17036 ?       Ssl  16:01   0:00 /usr/bin/google_metadata_script_runner startup
+root        6322  0.0  0.3   5556  3092 ?        S    16:01   0:00 sh /var/lib/google/metadata-scripts3137155146/startup-script
+
+bitwarden ~ $ sudo cat /var/lib/google/metadata-scripts3137155146/startup-script
+#!/usr/bin/env sh
+
+# Local timezone - use the TZ database name from https://en.wikipedia.org/wiki/List_of_tz_database_time_zones
+# e.g., Etc/UTC, America/New_York, etc
+TZ=Etc/UTC
+
+# Local time to schedule reboot
+TIME=06:00
+
+SCHEDULED=$(eval "date -d 'TZ=\"$TZ\" $TIME' +%H:%M")
+
+sleep 60 && update_engine_client --block_until_reboot_is_needed
+shutdown -r $SCHEDULED
 ```
 
-Now the script will wait until a reboot is pending and then schedule a reboot for the time configured in the script.
+So, we can see that the startup script was loaded and is running. 
+
+## Completion
+The script will now monitor for pending updates and schedule reboots at your configured time when updates are available.
