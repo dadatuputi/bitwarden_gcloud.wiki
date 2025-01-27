@@ -33,7 +33,7 @@ $ gcloud compute instances create bitwarden \
     --image-family cos-stable \
     --boot-disk-size=30GB \
     --tags http-server,https-server \
-    --scopes compute-rw
+    --scopes compute-ro
 ```
 
 You may change the zone to be closer to you or customize the name (`bitwarden`), but most of the other values should remain the same. 
