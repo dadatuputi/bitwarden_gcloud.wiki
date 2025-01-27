@@ -19,10 +19,12 @@ Open the script to modify these variables if needed:
 2. Navigate to Compute Engine
 3. Launch Cloud Shell Terminal
 4. Use the upload feature:
-   - Click the three-dot menu and select "Upload file"
-![image](https://github.com/user-attachments/assets/45169949-9b6b-46e0-9f58-b7d6fa144d53)
-   - Click "Choose Files" and find `reboot-on-update.sh` 
-![image](https://github.com/user-attachments/assets/be0b410b-d3b1-4d45-8775-6939b65ef300)
+    - Click the three-dot menu and select "Upload file"
+    
+        ![image](https://github.com/user-attachments/assets/45169949-9b6b-46e0-9f58-b7d6fa144d53)
+    - Click "Choose Files" and find `reboot-on-update.sh`
+    
+        ![image](https://github.com/user-attachments/assets/be0b410b-d3b1-4d45-8775-6939b65ef300)
 
 ### 4. Configure VM Startup
 Apply the script to your instance:
@@ -41,16 +43,22 @@ gcloud compute instances add-metadata <instance> --metadata-from-file startup-sc
 4. Verify the script is running:
 ```bash
 sudo journalctl -u google-startup-scripts.service
+
 ...
+
 -- Boot f2e728002c611111902f2b9ddf59a696 --
 Jan 27 16:01:48 bitwarden systemd[1]: Starting google-startup-scripts.service...
 Jan 27 16:01:54 bitwarden google_metadata_script_runner[1592]: Starting startup scripts (version 20230726.00).
 Jan 27 16:01:54 bitwarden google_metadata_script_runner[1592]: Found startup-script in metadata.
 
+
+
 bitwarden ~ $ ps aux | grep startup
 root         518  0.0  0.5   7220  5856 ?        Ss   16:01   0:00 sshd: /usr/sbin/sshd -D -e [listener] 0 of 10-100 startups
 root        1592  0.0  1.7 1239276 17036 ?       Ssl  16:01   0:00 /usr/bin/google_metadata_script_runner startup
 root        6322  0.0  0.3   5556  3092 ?        S    16:01   0:00 sh /var/lib/google/metadata-scripts3137155146/startup-script
+
+
 
 bitwarden ~ $ sudo cat /var/lib/google/metadata-scripts3137155146/startup-script
 #!/usr/bin/env sh
