@@ -1,5 +1,3 @@
-# Automatic Updates and Reboot Configuration for Container-Optimized OS
-
 Container-Optimized OS handles automatic updates independently, but requires a reboot to apply them. This guide explains how to set up automatic reboots when updates are available.
 
 ## Setup Instructions
