@@ -4,7 +4,17 @@ _DDNS is optional in the sense that you can manually set your DNS record to your
 
 Dynamic DNS is supported using [ddclient](https://github.com/ddclient/ddclient) through the [ddclient docker container](https://github.com/linuxserver/docker-ddclient). The ddclient container provides a configuration file at `ddns/ddclient.conf` that you must edit to work with your particular DNS provider. Their [GitHub repo here](https://github.com/ddclient/ddclient) contains documentation on configuring ddclient and the ddclient.conf file.
 
-Note: `ddclient.conf` is created automatically in the `ddns/` directory by the ddns container when it is run the first time, and any changes made to this configuration file will automatically be read in by the ddns container, no need to stop and start the container; you will see this shown in the logs.
+> Note: `ddclient.conf` is created automatically in the `ddns/` directory by the ddns container when it is run the first time, and any changes made to this configuration file will automatically be read in by the ddns container, no need to stop and start the container; you will see this shown in the logs.
+
+## `use=...`
+
+DDNS first tries to get your external IP address. There are many approaches to this, but the most straightforward way is to just get it from Google directly. Use this `use` value to query from Google for any provider (credit to [@dollis](https://github.com/dollis) in [#87](https://github.com/dadatuputi/bitwarden_gcloud/issues/87)):
+
+```
+use=cmd  cmd='curl -s -H "Metadata-Flavor:Google" http://metadata/computeMetadata/v1/instance/network-interfaces/0/access-configs/0/external-ip'
+```
+
+Some DDNS provider settings below include a `use` value, but they are commented out and can be used as backup if necessary in the future. 
 
 # DDNS Providers
 
@@ -12,7 +22,7 @@ Note: `ddclient.conf` is created automatically in the `ddns/` directory by the d
 Edit `ddns/ddclient.conf` and add the following lines:
 
 ```
-use=web, web=checkip.dyndns.org/, web-skip='IP Address' # found after IP Address
+#use=web, web=checkip.dyndns.org/, web-skip='IP Address' # found after IP Address
 protocol=cloudflare
 zone=<your cloudflare site / base URL / e.g. example.com>
 ttl=0
@@ -67,7 +77,7 @@ syslog=yes
 verbose=yes
 pid=/var/run/ddclient/ddclient.pid
 ssl=yes
-use=web
+#use=web
 
 ##
 ## Duckdns (http://www.duckdns.org/)
@@ -100,7 +110,7 @@ You can then set up ddclient.conf to use namecheap dynamic DNS.
 
 ```conf
 # ddclient.conf
-use=web, web=dynamicdns.park-your-domain.com/getip
+#use=web, web=dynamicdns.park-your-domain.com/getip
 protocol=namecheap,                             \
 server=dynamicdns.park-your-domain.com          \
 login=<your_domain>,                            \
