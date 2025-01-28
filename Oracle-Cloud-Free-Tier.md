@@ -1,3 +1,5 @@
+# Work in progress
+
 ## Sign up 
 
 1. Go to https://www.oracle.com/cloud/free/ and click "Start for free
@@ -8,8 +10,6 @@
 > You are in a Free Trial. When your trial is over, your account is limited to Always Free resources. Upgrade at any time.
 
 ## Create Compute Instance
-
-# Work in progress
 
 1. Go to the [Compute Instances page](https://cloud.oracle.com/compute/instances)
 1. Click "Create instance"
