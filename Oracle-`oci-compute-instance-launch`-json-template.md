@@ -6,6 +6,8 @@ Command used to generate:
 oci compute instance launch --generate-full-command-json-input > launch.json
 ```
 
+## `launch.json`
+
 ```json
 {
   "agentConfig": {
