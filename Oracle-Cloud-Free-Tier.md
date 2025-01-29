@@ -1,5 +1,9 @@
 # Work in progress
 
+## Documentation
+
+Oracle's [Always Free Resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
+
 ## Tenancies 
 
 Put details of different tenancies here:
