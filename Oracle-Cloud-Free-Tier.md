@@ -165,8 +165,8 @@ while true; do
             echo "Success! Instance ID: $instance_id";
             break 2
         fi
-        echo "$ad had no capacity, waiting 5 minutes..."
-        sleep 300
+        echo "$ad had no capacity, waiting 3 minutes..."
+        sleep 180
     done
 done
 ```
@@ -177,5 +177,5 @@ done
 - The inner for loop will iterate over your availability domains. 
 - The `output=...` line will make the attempt to provision using your provided `provision.json` file and the current availability domain. 
 - It will then check the output for an error or success.
-- If it was a failure, it will sleep for 5 minutes before trying again. You may modify the sleep time but you might get rate-limited. 
+- If it was a failure, it will sleep for 3 minutes before trying again. You may modify the sleep time but you might get rate-limited. 
 
