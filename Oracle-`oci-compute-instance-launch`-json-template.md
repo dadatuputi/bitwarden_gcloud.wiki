@@ -30,6 +30,7 @@ oci compute instance launch --generate-full-command-json-input > launch.json
     "isLiveMigrationPreferred": true,
     "recoveryAction": "string"
   },
+  "availabilityDomain": "string",
   "bootVolumeSizeInGbs": 0,
   "capacityReservationId": "string",
   "clusterPlacementGroupId": "string",
@@ -360,5 +361,4 @@ oci compute instance launch --generate-full-command-json-input > launch.json
   ],
   "waitIntervalSeconds": 0
 }
-
 ```
