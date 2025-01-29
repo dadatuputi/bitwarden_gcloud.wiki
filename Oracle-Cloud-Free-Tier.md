@@ -179,3 +179,27 @@ done
 - It will then check the output for an error or success.
 - If it was a failure, it will sleep for 3 minutes before trying again. You may modify the sleep time but you might get rate-limited. 
 
+Example:
+
+```bash
+me@cloudshell:~ (us-chicago-1)$ while true; do
+>     for ad in $(oci iam availability-domain list --query "data[*].name | join(' ', @)" --raw-output); do 
+>         echo "Trying AD: $ad"; 
+>         output=$(oci compute instance launch -c $OCI_TENANCY --from-json file://provision.json --availability-domain $ad 2>&1);
+>         if [[ $output == *"ServiceError"* ]]; then
+>             error_message=$(echo "$output" | sed '1d' | jq -r '"\(.status): \(.message)"');
+>             echo "Failed: $error_message";
+>         else
+>             instance_id=$(echo "$output" | jq -r .data.id);
+>             echo "Success! Instance ID: $instance_id";
+>             break 2
+>         fi
+>         echo "$ad had no capacity, waiting 3 minutes..."
+>         sleep 180
+>     done
+> done
+Trying AD: RVIY:US-CHICAGO-1-AD-1
+Failed: 500: Out of host capacity.
+RVIY:US-CHICAGO-1-AD-1 had no capacity, waiting 3 minutes...
+Trying AD: RVIY:US-CHICAGO-1-AD-2
+```
