@@ -1,5 +1,11 @@
 # Work in progress
 
+## Tenancies 
+
+Put details of different tenancies here:
+
+`US Midwest (Chicago)` - no `VM.Standard.E2.1.Micro` available
+
 ## Sign up 
 
 1. Go to https://www.oracle.com/cloud/free/ and click "Start for free
