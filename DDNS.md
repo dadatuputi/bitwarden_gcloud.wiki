@@ -41,6 +41,11 @@ header_up X-Real-IP {http.request.header.Cf-Connecting-Ip}
 
 where the last `Ip` is *not* all uppercase due to [the way Caddy works](https://caddy.community/t/forward-auth-copy-headers-value-not-replaced/16998/4).
 
+Note 2: if you use Cloudflare's proxying functionality, you will also need to ensure you are using the "full" SSL/TLS encryption. Using the default mode will cause a redirection loop between Cady and Cloudflare. To edit this value you can follow the next steps:
+1. Click on your cloudflare domain
+2. On the left panel, go to SSL/TLS
+3. Switch the SSL/TLS encryption mode to "Full".
+
 ## duckdns.org
 
 - Create free account [duckdns.org](https://www.duckdns.org/)
