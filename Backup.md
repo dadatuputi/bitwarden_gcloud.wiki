@@ -62,3 +62,17 @@ Look at the log files if you run into issues, and ensure that the appropriate en
 To decrypt an encrypted backup (.aes256), first decrypt using openssl:
 
 `openssl enc -d -aes256 -salt -pbkdf2 -pass pass:<password> -in $FILE.tar.gz.aes256 -out $FILE.tar.gz`
+
+# Backup Restore
+
+To restore your backup, use the following command from your project directory:
+
+```bash
+$ sudo docker exec -it backup backup.sh restore /data/backups/<backup filename>
+```
+
+For example, 
+
+```bash
+$ sudo docker exec -it backup backup.sh restore /data/backups/bw_backup_2025-05-16-120259.tar.gz.aes256
+```
