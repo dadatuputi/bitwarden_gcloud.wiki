@@ -27,7 +27,7 @@ This backup method uses the SMTP settings provided to Bitwarden, so ensure that 
 
 # Bitwarden Rclone Backups
 
-This method is more powerful and a better option for users with large backups. To configure rclone, either provide a working configuration file at bitwarden/rclone.conf or create one using the following command from your gcloud shell while bitwarden is running:
+This method is more powerful and a better option for users with large backups. To configure rclone, either provide a working configuration file at bitwarden/rclone.conf or create one using the following command from your instance shell while bitwarden is running:
 
 `sudo docker exec -it backup ash -c 'rclone config --config $BACKUP_RCLONE_CONF'`
 
@@ -53,7 +53,7 @@ Follow the instructions at [Rclone Remote Setup](https://rclone.org/remote_setup
 
 # Testing Backup
 
-Your backup should run at the next cron job, however you may test it from the Google cloud shell with the following command, replacing `<local|email|rclone>` with the backup method you would like to test:
+Your backup should run at the next cron job, however you may test it from the instance shell with the following command, replacing `<local|email|rclone>` with the backup method you would like to test:
 
 `sudo docker exec -it backup ash /backup.sh <local|email|rclone>`
 
