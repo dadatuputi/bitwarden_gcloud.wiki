@@ -37,7 +37,7 @@ gcloud compute instances add-metadata <instance> --metadata-from-file startup-sc
 1. Check your instance details in Compute Engine Console
 2. Look for the script under "Custom metadata"
 ![image](https://github.com/user-attachments/assets/f690cca5-9983-4a00-8f07-c45c00cae0ce)
-3. Restart your VM
+3. Restart your VM : click on "Stop", then "Start/Resume"
 4. Verify the script is running:
 ```bash
 sudo journalctl -u google-startup-scripts.service
