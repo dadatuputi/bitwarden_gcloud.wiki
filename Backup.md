@@ -53,9 +53,9 @@ Follow the instructions at [Rclone Remote Setup](https://rclone.org/remote_setup
 
 # Testing Backup
 
-Your backup should run at the next cron job, however you may test it from the instance shell with the following command, replacing `<local|email|rclone>` with the backup method you would like to test:
+Your backup should run at the next cron job, however you may test it from the instance shell with the following command, replacing `<local,email,rclone>` with the backup method you would like to test or any combination, comma separated (no space):
 
-`sudo docker exec -it backup ash /backup.sh <local|email|rclone>`
+`sudo docker exec -it backup ash /backup.sh <local,email,rclone>`
 
 Look at the log files if you run into issues, and ensure that the appropriate environmental variables are set correctly.
 
