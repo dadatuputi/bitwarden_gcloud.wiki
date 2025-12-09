@@ -22,7 +22,7 @@ Some DDNS provider settings below include a `use` value, but they are commented 
 Edit `ddns/ddclient.conf` and add the following lines:
 
 ```
-#use=web, web=checkip.dyndns.org/, web-skip='IP Address' # found after IP Address
+use=cmd  cmd='curl -s -H "Metadata-Flavor:Google" http://metadata/computeMetadata/v1/instance/network-interfaces/0/access-configs/0/external-ip'
 protocol=cloudflare
 zone=<your cloudflare site / base URL / e.g. example.com>
 ttl=0
