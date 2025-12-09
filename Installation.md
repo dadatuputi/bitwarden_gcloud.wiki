@@ -1,6 +1,6 @@
 Bitwarden installation optimized for Google Cloud's 'always free' e2-micro compute instance
 
-> _Note: if you follow these instructions the end product is a self-hosted instance of Bitwarden running in the cloud and will be free **unless** you exceed the 1GB egress per month or have egress to China or Australia. I talk about best practices to help avoid China/AUS egress, but there's a chance you can get charges from that so please keep that in mind._
+> _Note: if you follow these instructions the end product is a self-hosted instance of Bitwarden running in the cloud and will be free **unless** you exceed the 1GB egress per month or have egress to China or Australia. I talk about best practices to help avoid China/AUS egress, but there's a chance you can get charges from that so please keep that in mind. Keep in mind that you can use a different server region corresponding to your own location.
 
 This is a quick-start guide. This project was originally discussed [here](https://bradford.la/2020/self-host-bitwarden-on-google-cloud).
 
@@ -19,16 +19,45 @@ Before you start, ensure you have the following:
 
 ---
 
-# Step 1: Set up Google Cloud
+# Step 1: Set up Google Cloud for your region
 
 Google Cloud offers an '[always free](https://cloud.google.com/free/)' `e2-micro` tier of their Compute Engine with one virtual core and ~600 MB of RAM (about 150 MB free depending on which OS you installed). [Vaultwarden](https://github.com/dani-garcia/vaultwarden) runs well under these constraints; it's written in Rust and an ideal candidate for a micro instance. 
 
-Go to [Google Compute Engine](https://cloud.google.com/compute) and open a Cloud Shell. You may also create the instance manually following [the constraints of the free tier](https://cloud.google.com/free/docs/gcp-free-tier). In the Cloud Shell enter the following command to build the properly spec'd machine: 
+Go to [Google Compute Engine](https://cloud.google.com/compute) and open a Cloud Shell. You may also create the instance manually following [the constraints of the free tier](https://cloud.google.com/free/docs/gcp-free-tier). In the Cloud Shell enter the following command to build the properly spec'd machine depending on your region. The [Google Cloud Region Picker](https://cloud.withgoogle.com/region-picker/) should help you to find the server most adapt to your situation. The instructions below cover a good balance between access speed and cost in your area.
+
+## US and Americas
+(see Europe and Asia below)
 
 ```bash
 $ gcloud compute instances create bitwarden \
     --machine-type e2-micro \
     --zone us-central1-a \
+    --image-project cos-cloud \
+    --image-family cos-stable \
+    --boot-disk-size=30GB \
+    --tags http-server,https-server \
+    --scopes compute-ro
+```
+
+## Europe
+
+```bash
+$ gcloud compute instances create bitwarden \
+    --machine-type e2-micro \
+    --zone europe-west3-a \
+    --image-project cos-cloud \
+    --image-family cos-stable \
+    --boot-disk-size=30GB \
+    --tags http-server,https-server \
+    --scopes compute-ro
+```
+
+## Asia
+
+```bash
+$ gcloud compute instances create bitwarden \
+    --machine-type e2-micro \
+    --zone asia-southeast1-a \
     --image-project cos-cloud \
     --image-family cos-stable \
     --boot-disk-size=30GB \
