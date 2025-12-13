@@ -96,6 +96,8 @@ Docker Compose version v2.23.0
 
 Copy the provided `.env.template` to `.env` using the command `copy .env.template .env`. This file is self-documented and requires certain values such as a domain name, Cloudflare API tokens, email etc.
 
+If you visit the section [Email Providers](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Email-Providers) you can find some suggestions for free email smtp relays.
+
 ## Required Configuration Options
 
 - [Configure DDNS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/DDNS)
