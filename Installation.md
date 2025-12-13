@@ -94,7 +94,7 @@ Docker Compose version v2.23.0
 
 ## Configure Environmental Variables with `.env`
 
-Copy the provided `.env.template` to `.env`. This file is self-documented and requires certain values such as a domain name, Cloudflare API tokens, etc. 
+Copy the provided `.env.template` to `.env` using the command `copy .env.template .env`. This file is self-documented and requires certain values such as a domain name, Cloudflare API tokens, email etc.
 
 ## Required Configuration Options
 
