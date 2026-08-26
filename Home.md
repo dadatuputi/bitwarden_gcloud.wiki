@@ -7,3 +7,6 @@ Welcome to the bitwarden_gcloud wiki!
   - [Countryblock](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Countryblock)
   - [Fail2ban](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Fail2ban)
   - [Automatic Restarts](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Automatic-Restarts)
+- Maintenance
+  - [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS)
+  - [f1-micro to e2-micro Migration](https://github.com/dadatuputi/bitwarden_gcloud/wiki/f1%E2%80%90micro-to-e2%E2%80%90micro-Migration)
