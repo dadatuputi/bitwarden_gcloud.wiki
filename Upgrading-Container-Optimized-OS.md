@@ -1,79 +1,111 @@
-A running Container-Optimized OS instance never moves to a newer COS milestone on its own. Patches arrive within the milestone it was created on, and when that milestone leaves support the instance stays where it is. Moving to a newer milestone means building a new instance and bringing the vault data across.
+A running Container-Optimized OS instance never moves to a newer COS milestone. Patches arrive within the milestone it was built on, and when that milestone stops shipping builds the instance stops receiving them. Moving to a newer milestone means building a new instance.
 
-This page covers both halves of that: separating your data from the operating system once, so that every future upgrade is routine, and then performing the upgrade itself.
+That sounds heavy. It is not. Everything that must survive is about **16 MB** — the database, attachments, sends, the RSA keys and `.env` — and the `backup` container already packages exactly that into one encrypted file. So this is a restore, not a data migration.
 
-> **Scope and status.** The procedure below is written from the structure of a working `bitwarden_gcloud` deployment on COS milestone 109 and from Google's COS documentation. It has not been executed end to end on a production instance. Treat the verification steps as mandatory rather than optional, and do not delete anything until the new instance is serving.
+> **Scope and status.** Written against a working deployment on milestone 109 and Google's COS documentation. Individual commands have been verified on a live host; the end-to-end rebuild has not been performed. Treat the verification section as mandatory, and delete nothing until the new instance is serving.
 
 ## Do you need this?
 
-Check the milestone your instance is on:
+Check what your instance is running:
 
 ```
-$ cat /etc/os-release | grep -E "VERSION|BUILD_ID"
+$ grep -E "VERSION|BUILD_ID" /etc/os-release
 VERSION=109
-VERSION_ID=109
 BUILD_ID=17800.570.50
 ```
 
-Then compare against the milestones Google currently publishes:
+Then compare against the milestones Google still publishes:
 
 ```
-$ gcloud compute images list --project cos-cloud --filter="family~cos.*lts" --format="table(family,name,creationTimestamp)"
+$ gcloud compute images list --project cos-cloud --filter="family~cos.*lts" \
+    --format="table(family,name,creationTimestamp)"
 ```
 
-COS LTS milestones carry roughly two years of support from release. If your milestone no longer appears in that list, or appears without recent images, you are no longer receiving security patches and this page applies.
+![Checking available COS images](images/cos-upgrade-01-image-list.png)
 
-![Checking available COS images in Cloud Shell](images/cos-upgrade-01-image-list.png)
+<!-- Screenshot needed: output of the gcloud compute images list command in Cloud Shell, showing the currently published cos-*-lts families. Crop to the table. -->
 
-<!-- Screenshot needed: the output of the gcloud compute images list command above, run in Cloud Shell, showing the currently published cos-*-lts families. Crop to the table. -->
+LTS milestones are supported for about two years. If your milestone's newest build is many months old, it has stopped shipping and this page applies. Milestone 109's last build was `cos-109-17800-570-50`, dated September 2025.
 
 ## What the update timer does, and does not do
 
-If you have installed `utilities/install-cos-update-reboot.sh`, a systemd timer checks daily for a staged update and reboots to apply it. That keeps you patched **within** your current milestone.
+`utilities/install-cos-update-reboot.sh` installs a timer that reboots into staged updates. That keeps you patched **within** your milestone.
 
-| | Handled by the timer | Needs this page |
+| | Timer handles it | Needs this page |
 |---|---|---|
-| Security patch inside milestone 109 | Yes | No |
-| Moving from milestone 109 to a newer one | No | Yes |
-| Recovering from an unsupported milestone | No | Yes |
+| Security patch inside your milestone | Yes | No |
+| Moving to a newer milestone | No | Yes |
+| A milestone that has stopped shipping builds | No | Yes |
 
-The two are complements, not alternatives. Install the timer regardless; it is what keeps you current between rebuilds.
+They are complements. Install the timer regardless; it is what keeps you current between rebuilds. But once a milestone goes quiet, the timer correctly finds nothing, forever.
 
-## Two layouts
+## Why this is a rebuild rather than a resize
 
-How much work an upgrade costs depends on where your vault data lives.
+Two Google Cloud constraints make the obvious shortcuts impossible:
 
-| | Data on the boot disk (default) | Data on its own disk |
-|---|---|---|
-| What an upgrade involves | Copy data off, build new instance, copy data back | Detach disk, build new instance, attach disk |
-| Time exposed to mistakes | Longer — data is in flight | Shorter — data never moves |
-| One-time setup cost | None | Part 1 below |
-| Risk of losing data during upgrade | Higher | Lower |
+- A running instance cannot change COS milestone. The OS image is the boot disk.
+- **Persistent disks cannot be made smaller.** Google's documentation is explicit: "You can't reduce the size of a disk." Creating a disk from a snapshot does not help either — the new disk must be at least as large as the source.
 
-A default `bitwarden_gcloud` install puts everything on the boot disk's stateful partition. You can confirm this:
+So you cannot shrink your current disk to make room beside it. You build a smaller new instance and restore into it.
+
+## Free tier arithmetic
+
+The Always Free tier gives one `e2-micro`, 1 GB of egress per month, and **30 GB of standard persistent disk**. Two things quietly generate charges:
+
+- **Only `pd-standard` is free.** `pd-balanced` and `pd-ssd` bill from the first gigabyte. Always pass `--type=pd-standard`.
+- **Snapshots are never free.** They carry monthly storage charges for as long as they exist, so keeping "a snapshot of the last good image" is precisely the approach that produces a bill. A detached disk is the free way to hold a rollback, because it counts against the same 30 GB.
+
+The default install uses a 30 GB boot disk, which consumes the entire allowance and leaves no room beside it. A clean deployment uses about **1.2 GB**. Choosing a smaller disk on the way through is what makes every future upgrade free and overlappable.
+
+COS reserves roughly 4.2 GB for its dual root partitions, OEM and ESP, regardless of disk size:
+
+| Boot disk | Usable stateful | Disks that fit in 30 GB | Overlap during an upgrade |
+|---|---|---|---|
+| **10 GB** | ~5.8 GB | **3** | Full — old, new, and a retained rollback |
+| 15 GB | ~10.8 GB | 2 | Old and new, no retained rollback |
+| 30 GB (current default) | ~25.8 GB | 1 | None — the backup is your only rollback |
+
+**10 GB is the recommendation.** At ~1.2 GB of real usage that is about 20% full, and it is the only size where the old instance, the new instance, and a retained rollback disk all fit inside the free tier at once.
+
+Your first upgrade is the exception: you are on a 30 GB disk today and cannot shrink it, so the old and new instances cannot coexist for free. Options are covered at step 4.
+
+## Step 1: slim down
+
+Do this before backing up. It is what makes a 10 GB target obviously safe, and it is worth doing even if you are not upgrading yet.
 
 ```
-$ df -h / /home /var/lib/docker
-Filesystem      Size  Used Avail Use% Mounted on
-/dev/root       2.0G  1.2G  797M  60% /
-/dev/sda1        26G  8.2G   18G  32% /home
-/dev/sda1        26G  8.2G   18G  32% /var/lib/docker
+$ docker image prune -a
+$ docker system df
 ```
 
-`/dev/sda1` being the same device for `/home` and `/var/lib/docker` means your vault is on the boot disk. Part 1 changes that.
+On a long-running deployment most images are stale. One host reclaimed 2.6 GB here, with 33 images present and only 6 in use.
 
-## Before you start
-
-**Take a backup and verify it.** Not a scheduled one you assume ran — one you watched succeed.
+Then clear the vault log. `vaultwarden` has no rotation, and older deployments ran at `info`, which logs a request/response pair for every HTTP call:
 
 ```
+$ ls -lh bitwarden/bitwarden.log
+$ docker-compose stop bitwarden
+$ : > bitwarden/bitwarden.log
+$ docker-compose start bitwarden
+```
+
+One host had 595 MB across 5.8 million lines, with entries going back to 2020. Recent versions of this repository default `LOG_LEVEL` to `warn`, which prevents recurrence; clearing the file handles the history.
+
+Local backups do not need to move either. If `rclone` is configured they are already offsite.
+
+## Step 2: back up, and verify it
+
+**Record your `BACKUP_ENCRYPTION_KEY` now, from `.env`, somewhere outside this instance.** You will need it before you can restore, and it is inside the encrypted archive. Losing it means losing the backup.
+
+```
+$ grep BACKUP_ENCRYPTION_KEY .env
 $ docker exec backup ash /backup.sh local,rclone
 INFO: Created backup at: /data/backups/bw_backup_YYYY-MM-DD-HHMMSS.tar.gz.aes256
 INFO: Performing 'local' backup...   INFO: Backup to local completed
 INFO: Performing 'rclone' backup...  INFO: Backup to rclone completed
 ```
 
-Confirm the archive actually contains the database:
+A backup you have not opened is a hypothesis. Confirm the archive decrypts and holds the database:
 
 ```
 $ docker exec backup sh -c 'openssl enc -d -aes256 -salt -pbkdf2 \
@@ -85,140 +117,15 @@ data/rsa_key.der
 ...
 ```
 
-Also record two things you will need and will not be able to recover afterwards: the contents of `.env`, and your instance's zone and machine type.
-
-**Reserve your IP address before you begin.** An ephemeral external IP is released when the instance is deleted, and you will not get it back. Promote it to static first:
+Then get the file off the instance. Keep at least two copies — the rclone remote and your own machine:
 
 ```
-$ gcloud compute addresses create bitwarden-ip --addresses=<CURRENT_IP> --region=<REGION>
+$ gcloud compute scp <INSTANCE>:~/bitwarden_gcloud/bitwarden/backups/<backup-file> . --zone=<ZONE>
 ```
 
-![Reserving the external IP as static](images/cos-upgrade-02-reserve-ip.png)
+Two copies of a 14 MB file is a stronger rollback than one 30 GB disk you cannot afford to keep.
 
-<!-- Screenshot needed: VPC network → IP addresses in the Cloud Console, showing the instance's external address with Type changed from Ephemeral to Static. Highlight the Type column. -->
-
-## Part 1: move the vault onto its own disk
-
-Do this once. Afterwards every OS upgrade is Part 2 alone.
-
-### 1. Create and attach a persistent disk
-
-```
-$ gcloud compute disks create bitwarden-data --size=10GB --type=pd-balanced --zone=<ZONE>
-$ gcloud compute instances attach-disk <INSTANCE> --disk=bitwarden-data --zone=<ZONE>
-```
-
-10 GB is generous for a vault with attachments; the free tier allows 30 GB of standard persistent disk in total across your project, so size this against what the boot disk already uses.
-
-![Attaching the new persistent disk](images/cos-upgrade-03-attach-disk.png)
-
-<!-- Screenshot needed: Compute Engine → VM instances → your instance → Edit, showing the Additional disks section with bitwarden-data attached. Crop to the disk list. -->
-
-### 2. Format and mount it
-
-Find the device, format it once, and mount it:
-
-```
-$ lsblk
-$ sudo mkfs.ext4 -m 0 -F -E lazy_itable_init=0,lazy_journal_init=0,discard /dev/sdb
-$ sudo mkdir -p /mnt/disks/bitwarden-data
-$ sudo mount -o discard,defaults /dev/sdb /mnt/disks/bitwarden-data
-$ sudo chown -R $(whoami):$(whoami) /mnt/disks/bitwarden-data
-```
-
-Confirm before going further. `mkfs` on the wrong device destroys the boot disk:
-
-```
-$ lsblk -f
-$ df -h /mnt/disks/bitwarden-data
-```
-
-### 3. Make the mount survive reboot
-
-This is the COS-specific step and the one most likely to catch you out. COS does not persist `/etc/fstab` across updates, so the mount must be declared as a systemd unit on the stateful partition, or supplied through cloud-init in instance metadata.
-
-A `.mount` unit's filename must match its mount point exactly, with characters
-escaped systemd's way. Do not hand-write it. Let systemd generate the name:
-
-```
-$ UNIT=$(systemd-escape -p --suffix=mount /mnt/disks/bitwarden-data)
-$ echo "$UNIT"
-mnt-disks-bitwarden\x2ddata.mount
-```
-
-Then write the unit under that name:
-
-```
-$ sudo tee "/etc/systemd/system/$UNIT" >/dev/null <<'EOF'
-[Unit]
-Description=Mount the bitwarden data disk
-Before=docker.service
-
-[Mount]
-What=/dev/disk/by-id/google-bitwarden-data
-Where=/mnt/disks/bitwarden-data
-Type=ext4
-Options=discard,defaults
-
-[Install]
-WantedBy=local-fs.target
-EOF
-$ sudo systemctl daemon-reload
-$ sudo systemctl enable --now "$UNIT"
-```
-
-Use `/dev/disk/by-id/google-<disk-name>` rather than `/dev/sdb`. Device letters are assigned in attach order and will change.
-
-**Verify by rebooting before you move any data:**
-
-```
-$ sudo reboot
-# after it comes back
-$ df -h /mnt/disks/bitwarden-data
-$ systemctl status "$UNIT"
-```
-
-If the mount is not present after a reboot, stop and fix that first. Moving data onto a disk that does not mount at boot produces a vault that fails to start.
-
-### 4. Move the deployment
-
-```
-$ cd ~/bitwarden_gcloud
-$ docker-compose down
-$ cp -a ~/bitwarden_gcloud /mnt/disks/bitwarden-data/bitwarden_gcloud
-$ cd /mnt/disks/bitwarden-data/bitwarden_gcloud
-$ docker-compose up -d
-```
-
-Verify the stack is healthy and serving before deleting the original:
-
-```
-$ docker ps --format "{{.Names}}\t{{.Status}}"
-$ curl -sI https://<YOUR_DOMAIN>/api/version
-```
-
-Keep `~/bitwarden_gcloud` until you have logged into the vault from a client and confirmed your data is intact. Then remove it.
-
-## Part 2: upgrading the operating system
-
-With data on its own disk, an upgrade is a disk move rather than a data migration.
-
-### 1. Stop the stack cleanly
-
-```
-$ cd /mnt/disks/bitwarden-data/bitwarden_gcloud
-$ docker-compose down
-```
-
-### 2. Detach the data disk
-
-```
-$ gcloud compute instances detach-disk <OLD_INSTANCE> --disk=bitwarden-data --zone=<ZONE>
-```
-
-### 3. Create the new instance
-
-Use the current LTS family so the instance tracks the newest image in that milestone:
+## Step 3: create the new instance
 
 ```
 $ gcloud compute instances create bitwarden-new \
@@ -226,80 +133,123 @@ $ gcloud compute instances create bitwarden-new \
     --machine-type=e2-micro \
     --image-family=cos-<CURRENT_LTS>-lts \
     --image-project=cos-cloud \
-    --boot-disk-size=30GB \
-    --address=<RESERVED_STATIC_IP>
+    --boot-disk-size=10GB \
+    --boot-disk-type=pd-standard
 ```
 
-![Creating the replacement instance](images/cos-upgrade-04-create-instance.png)
+As of August 2026 the current LTS is **129** (Docker 27.5.1, containerd 2.2.6, kernel 6.12.x). Confirm against the image list from the top of this page rather than trusting that number to stay current.
 
-<!-- Screenshot needed: Compute Engine → Create instance, with the Boot disk section expanded showing the selected Container-Optimized OS image and its milestone. Highlight the image name. -->
+Note there is no `--address` flag. You do not need a reserved IP: the `ddns` container updates your DNS record when the stack starts. That is the single biggest simplification available here, and it is already part of this deployment.
 
-### 4. Attach the data disk and restore access
+![Creating the replacement instance](images/cos-upgrade-02-create-instance.png)
+
+<!-- Screenshot needed: Compute Engine > Create instance with the Boot disk section expanded, showing the Container-Optimized OS image, 10 GB size, and Standard persistent disk type. Highlight the disk type field. -->
+
+## Step 4: handling the free tier during the first upgrade
+
+Because your existing disk is 30 GB and cannot shrink, the old and new instances cannot both exist inside the free tier. Pick one:
+
+**Accept a fraction of a cent.** Run both for the hour or two the upgrade takes. Standard persistent disk is $0.040/GB/month, prorated, so 10 GB over for two hours is roughly $0.0001. The old instance stays available as an instant rollback the whole time.
+
+**Or delete first, for provably zero.** Delete the old instance before creating the new one, with your verified backup held in two places as the rollback. Nothing overlaps and nothing bills. This is the stricter choice and it depends entirely on step 2 having been done properly.
+
+Every subsequent upgrade avoids the question entirely: once you are on a 10 GB disk, three disks fit inside 30 GB.
+
+## Step 5: restore
+
+On the new instance, clone the repository and install the helpers:
 
 ```
-$ gcloud compute instances attach-disk bitwarden-new --disk=bitwarden-data --zone=<ZONE>
-```
-
-Then on the new instance, recreate the mount unit from Part 1 step 3, reinstall the compose alias, and start the stack:
-
-```
+$ git clone https://github.com/dadatuputi/bitwarden_gcloud.git
+$ cd bitwarden_gcloud
 $ ./utilities/install-alias.sh
 $ ./utilities/install-cos-update-reboot.sh
-$ cd /mnt/disks/bitwarden-data/bitwarden_gcloud && docker-compose up -d
 ```
 
-Note that the firewall rules and the reserved IP belong to the project rather than the instance, so they carry over. SSH host keys do not — your client will warn about a changed host key, which is expected here.
-
-## Verification
-
-Work through all of these before deleting the old instance.
+Now the part people get stuck on. The archive is encrypted with `BACKUP_ENCRYPTION_KEY`, and the `.env` holding that key is *inside* the archive. Break the loop by writing a minimal `.env` containing only the key you recorded in step 2:
 
 ```
-$ docker ps -a --format "{{.Names}}\t{{.Status}}"      # every service Up, bitwarden healthy
-$ curl -sI https://<YOUR_DOMAIN>/api/version           # 200
-$ curl -sI https://<YOUR_DOMAIN>/admin | grep -i x-frame-options   # DENY
-$ docker exec fail2ban fail2ban-client status          # jails listed
-$ docker exec backup ash /backup.sh local,rclone       # backup succeeds on the new host
-$ cat /etc/os-release | grep VERSION                   # the new milestone
+$ echo 'BACKUP_ENCRYPTION_KEY=<the key you recorded>' > .env
+```
+
+Copy the backup file into place, bring up the backup container alone, and restore:
+
+```
+$ mkdir -p bitwarden/backups
+$ gcloud compute scp <backup-file> bitwarden-new:~/bitwarden_gcloud/bitwarden/backups/ --zone=<ZONE>
+$ docker-compose up -d backup
+$ docker exec -it backup backup restore /data/backups/<backup-file>
+```
+
+The restore delivers the real `.env`, complete with your domain, SMTP settings and admin token. Then start everything:
+
+```
+$ docker-compose up -d
+```
+
+## Step 6: verification
+
+Work through all of these before deleting anything.
+
+```
+$ docker ps -a --format "{{.Names}}\t{{.Status}}"          # all Up, bitwarden healthy
+$ curl -sI https://<YOUR_DOMAIN>/api/version               # 200
+$ curl -sI https://<YOUR_DOMAIN>/admin | grep -i x-frame   # DENY
+$ docker exec fail2ban fail2ban-client status              # jails listed, not 0
+$ docker exec backup ash /backup.sh local,rclone           # backup works on the new host
+$ grep -E "VERSION|BUILD_ID" /etc/os-release               # the new milestone
 $ systemctl list-timers cos-update-reboot.timer --no-pager
 ```
 
-Then log into the vault from a real client and confirm your entries and attachments are present. A vault that serves HTTP 200 is not the same as a vault with your data in it.
+![Verifying the new instance is serving](images/cos-upgrade-03-verify.png)
 
-![Verifying the new instance is serving](images/cos-upgrade-05-verify.png)
+<!-- Screenshot needed: browser showing the vault login page served from the new instance, padlock and certificate visible. Redact the domain if preferred. -->
 
-<!-- Screenshot needed: a browser showing the vault login page served from the new instance, with the padlock and certificate visible. Redact the domain if you prefer. -->
+Then **log in from a real client** and confirm your entries and attachments are there. A vault returning HTTP 200 is not the same as a vault containing your data.
 
-## Rollback
+## Step 7: retire the old instance
 
-Until you delete the old instance, rollback is cheap:
+Only after a successful client login.
 
-1. Stop the new instance
-2. Detach the data disk from it
-3. Reattach the disk to the old instance
-4. Start the old instance and bring the stack up
-5. Reassign the static IP to the old instance
+```
+$ gcloud compute instances delete <OLD_INSTANCE> --zone=<ZONE>
+```
 
-This is the reason the old instance is deleted last, and only after a client login has confirmed the data.
+![Deleting the old instance](images/cos-upgrade-04-delete-old.png)
 
-## After the upgrade
+<!-- Screenshot needed: the Compute Engine delete-instance confirmation dialog, showing the boot disk deletion checkbox. Highlight that checkbox. -->
 
-Delete the old instance and its boot disk once you are satisfied. Boot disks are not always removed with the instance, so check:
+Check the confirmation carefully. Boot disks are not always removed with their instance, and an orphaned disk keeps billing against your 30 GB:
 
 ```
 $ gcloud compute disks list --filter="-users:*"
 ```
 
-Anything listed there is unattached and still billing.
+Anything listed there is unattached. From here on you are on a 10 GB disk, and the next upgrade can keep the previous disk as a rollback within the free tier.
+
+## Rollback
+
+Before you delete the old instance, rollback is to start it again and let `ddns` repoint DNS.
+
+Afterwards, rollback is the backup: create an instance from the old milestone and run step 5 against the archive you kept. This is the reason step 2 insists on two copies and on verifying the archive opens.
 
 ## Known limits
 
-- The mount unit in Part 1 step 3 has not been verified across a COS milestone upgrade. Confirm it survives on the new instance before relying on it.
-- This page assumes a single-instance deployment with no external load balancer. If you have put the vault behind a load balancer, the IP and certificate handling differ.
-- Machine type is unchanged by this procedure. If you also want to change it, do so when creating the new instance in Part 2 step 3.
+- The end-to-end rebuild has not been performed; individual commands have been verified on a live milestone 109 host.
+- Assumes a single instance with no external load balancer, and DNS handled by the `ddns` container. If you point DNS manually, update it at step 5 rather than relying on automatic propagation.
+- SSH host keys change with the instance. Your client will warn; that is expected.
+- Machine type is unchanged. Change it at step 3 if you also want to.
+
+## Appendix: keeping vault data on a separate disk
+
+An alternative is to hold the vault on its own persistent disk, so an upgrade becomes a detach and reattach with no restore at all.
+
+For most deployments this is not worth it. It optimises an operation performed roughly once every two years, at the cost of permanent setup complexity — a `systemd` `.mount` unit generated with `systemd-escape`, an extra disk against the 30 GB allowance, and a reboot test before it can be trusted. Moving 16 MB via a backup you should be testing anyway is simpler and exercises your restore path.
+
+It earns its place if you rebuild frequently, or if your attachments have grown to where a restore is slow. Mount the disk under `/mnt/disks/`, which also gives you an `exec`-capable persistent path — useful on COS, where `/home`, `/var` and `/tmp` are all mounted `noexec`.
 
 ## See also
 
 - [Installation](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation)
 - [Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup)
-- `utilities/README-cos-updates.md` in the repository, for the in-milestone update timer
+- `utilities/README-cos-updates.md`, for the in-milestone update timer
