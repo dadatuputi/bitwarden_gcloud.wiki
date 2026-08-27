@@ -125,6 +125,40 @@ less migrate-to-data-disk.sh
 
 ---
 
+# Running compose commands yourself
+
+Container-Optimized OS ships no `docker-compose` binary, so the project installs
+a shell function instead. Where you run it changes how you reach it.
+
+Logged in interactively, it is already there:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE
+cd ~/bitwarden_gcloud
+docker-compose ps
+```
+
+Sent as a one-liner, nothing is sourced for you, so source it in the command:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd ~/bitwarden_gcloud && docker-compose ps'
+```
+
+Leaving out the `.` prefix gives `docker-compose: command not found`. This is not
+a broken install. `gcloud compute ssh --command` runs a non-interactive shell,
+which reads no startup files at all, and Container-Optimized OS has nowhere to
+put a `docker-compose` executable that would help: every directory on `PATH` is
+on the read-only root, and `/home` and `/var` are both mounted `noexec`.
+
+If the file is missing — it lives on the instance, not the data disk, so a
+replaced instance starts without it — reinstall it:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && ./utilities/install-alias.sh'
+```
+
+---
+
 # Done
 
 Go back to the page that sent you here:
