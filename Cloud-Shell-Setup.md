@@ -112,7 +112,7 @@ chmod +x migrate-to-data-disk.sh upgrade-cos.sh
 Check you have all three:
 
 ```
-ls -l ~/bwgc
+ls ~/bwgc
 ```
 
 ```

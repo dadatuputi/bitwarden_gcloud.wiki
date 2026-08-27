@@ -160,7 +160,7 @@ Type `y`.
 ## Step 6. Note where your backup landed
 
 ```
-backup pulled to /home/you/bitwarden_gcloud/bwgc-backups/bw_backup_....aes256
+backup pulled to /home/you/bwgc/bwgc-backups/bw_backup_....aes256
 KEEP THIS until the new instance is confirmed working from a real client.
 ```
 
@@ -278,8 +278,12 @@ reserves your external IP in Step 7 so the replacement keeps it, and that
 reservation outlives the instance. Delete what you do not need:
 
 ```
-gcloud compute addresses delete NAME --region $REGION
+gcloud compute addresses delete ${INSTANCE}-ip --region ${ZONE%-*}
 ```
+
+The script names the reservation after the instance it upgraded, and `${ZONE%-*}`
+is the zone without its trailing letter — `us-central1-a` becomes `us-central1`.
+Check the name against the listing above before deleting.
 
 ---
 
@@ -379,9 +383,9 @@ upgrade-cos.sh
   --reboot-time HH:MM   OS update reboot window, default 06:00
   --delete-first        destroy the old instance first. THIS IS THE DEFAULT.
   --yes                 skip prompts
+```
 
 `./upgrade-cos.sh --help` prints the same list.
-```
 
 ## What the update timer does not do
 

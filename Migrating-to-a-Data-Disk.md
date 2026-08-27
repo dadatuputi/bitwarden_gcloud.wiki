@@ -50,9 +50,24 @@ export ZONE=us-central1-a
 ./migrate-to-data-disk.sh --instance $INSTANCE --zone $ZONE
 ```
 
-## Step 2. Read the sizing decision
+## Step 2. Confirm the plan
 
-The script measures your vault and picks a disk size:
+```
+=== Plan
+  instance    bitwarden  (us-central1-a)
+  deployment  /home/you/bitwarden_gcloud
+  new disk    bwgc-data  15GB  pd-standard
+  mounted at  /mnt/disks/bwgc
+  This will reboot the instance to prove the mount survives.
+Proceed? [y/N]
+```
+
+Type `y`.
+
+## Step 3. Read the sizing decision
+
+This comes *after* you approved the plan, not before: the script takes its
+backup first, then measures the vault and picks a disk size.
 
 ```
 Vault is 1 GB; data disk will be 15GB (boot 10 GB, free tier 30 GB).
@@ -68,22 +83,13 @@ WARNING: 20 GB of data plus a 10 GB boot disk is the whole 30 GB free tier
 allowance, with nothing spare.
 ```
 
-If nothing fits inside the free tier, it prices the overage and asks before
-continuing. It does not stop on its own — you decide.
+Two different outcomes hide behind "does not fit", and they behave differently:
 
-## Step 3. Confirm the plan
-
-```
-=== Plan
-  instance    bitwarden  (us-central1-a)
-  deployment  /home/you/bitwarden_gcloud
-  new disk    bwgc-data  15GB  pd-standard
-  mounted at  /mnt/disks/bwgc
-  This will reboot the instance to prove the mount survives.
-Proceed? [y/N]
-```
-
-Type `y`.
+- **Your vault is too big for any free-tier data disk.** The script stops.
+  `--force --disk-size <size>` proceeds and accepts the charge.
+- **Your boot disk alone already fills the allowance**, which is the case on a
+  deployment built from the old instructions. The script prices the overage and
+  asks. See [Sizing](#sizing) below.
 
 ## Step 4. Stay at the keyboard
 
@@ -97,10 +103,10 @@ Type `y`.
 Which prompts you see depends on your deployment, so this is not an exhaustive
 list. On a normal run expect:
 
-- `Proceed?` — the plan from Step 3
+- `Proceed?` — the plan from Step 2
 - `Continue with a NN GB data disk?` — only when your boot disk is large enough
   that the total exceeds the free tier, which it is on a deployment built from
-  the old instructions. See Step 2.
+  the old instructions. See Step 3.
 - `Reboot ... to prove the mount survives?` — Step 5 below
 - `Remove the old copy and create the symlink?` — Step 7 below, offered here
 
@@ -193,7 +199,7 @@ On a 10 GB boot disk the ceiling is 20 GB and the sizing goes:
 |---|---|---|
 | up to 11 GB | 15 GB | 25 GB total, 5 GB spare |
 | 12–17 GB | 20 GB | prompts first, no margin left |
-| 18 GB or more | prompts | `--force --disk-size <size>` to accept the charge |
+| 18 GB or more | stops | `--force --disk-size <size>` to accept the charge |
 
 ## Free tier
 
