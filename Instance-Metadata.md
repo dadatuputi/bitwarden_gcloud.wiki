@@ -17,8 +17,8 @@ Two consequences follow. Changing the running system by hand does not survive a 
 | Section | Runs | Contents |
 |---|---|---|
 | `bootcmd` | every boot, before the rest of cloud-init | `fsck` the data disk, create the mount point, mount it |
-| `write_files` | every boot | two scripts under `/var/lib/bwgc`, two systemd units under `/etc/systemd/system` |
-| `runcmd` | every boot | rebind the containers, reload systemd, enable the update-reboot timer |
+| `write_files` | every boot | four scripts under `/var/lib/bwgc`, five systemd units under `/etc/systemd/system` |
+| `runcmd` | every boot | reload systemd, start the stack, enable the supervisor and update-reboot timers |
 
 Print the exact document for your own instance rather than reading it here:
 
@@ -38,37 +38,82 @@ The disk is addressed by its device name under `/dev/disk/by-id/`, not by `/dev/
 
 ### write_files
 
-Four files, rewritten every boot because the two under `/etc` would otherwise be lost:
+Nine files, rewritten every boot because those under `/etc` would otherwise be lost:
 
+- `/var/lib/bwgc/compose.sh` runs `docker compose` against the deployment on the data disk. COS ships no compose binary, so it comes from the `docker:cli` image.
+- `/var/lib/bwgc/start-stack.sh` brings the vault up once the disk is mounted.
+- `/var/lib/bwgc/supervise-stack.sh` restarts anything that has since stopped.
 - `/var/lib/bwgc/cos-update-reboot.sh` asks `update_engine_client` whether an OS update has been staged, and reboots only if one has.
-- `/var/lib/bwgc/rebind-containers.sh` restarts every container so its bind mounts resolve to the data disk.
-- `/etc/systemd/system/cos-update-reboot.service` runs the first script.
-- `/etc/systemd/system/cos-update-reboot.timer` triggers the service daily.
+- `/etc/systemd/system/bwgc.service` runs the start script, and stops the stack on shutdown.
+- `/etc/systemd/system/bwgc-supervise.service` and `.timer` run the supervisor every five minutes.
+- `/etc/systemd/system/cos-update-reboot.service` and `.timer` run the update check daily.
 
 Both units invoke their script through `/bin/sh` rather than executing it directly. `/var` is mounted `noexec` on Container-Optimized OS, so `ExecStart=/var/lib/bwgc/cos-update-reboot.sh` fails with `status=203/EXEC` even when the file is present and marked executable. Handing the path to an interpreter reads the file instead of executing it, which `noexec` permits.
 
 ### runcmd
 
 ```
-sh /var/lib/bwgc/rebind-containers.sh
 systemctl daemon-reload
+systemctl enable --now bwgc.service
+systemctl enable --now bwgc-supervise.timer
 systemctl enable --now cos-update-reboot.timer
 ```
 
-`runcmd` is the first stage that runs after `write_files`, so the script it calls is guaranteed to exist by then.
+`runcmd` is the first stage that runs after `write_files`, so the units exist by then. It also runs after `bootcmd`, so the data disk is already mounted when the stack starts.
 
-## Why the containers are restarted on every boot
+## Who starts the containers
 
-`docker.service` belongs to `cos-critical.target` and starts roughly twenty seconds before cloud-init mounts the data disk. Docker therefore creates the containers while the mount point is still an empty directory on the boot disk.
+`docker.service` belongs to `cos-critical.target` and starts roughly twenty seconds before cloud-init mounts the data disk. Any container Docker starts by itself in that window is created while the mount point is still an empty directory on the boot disk.
 
-Docker materialises a missing bind-mount source as a directory. Two failure modes follow from that:
+Docker materialises a missing bind-mount source as a directory, which gives two failure modes:
 
 - Containers that bind a *file* — `backup` mounts `.env`, `proxy` mounts `caddy/Caddyfile` — fail to start, because a directory cannot be mounted onto a file. They exit 127 with `not a directory`.
-- Containers that bind a *directory* start normally, but read the empty directory on the boot disk instead of the vault on the data disk. Nothing reports an error.
+- Containers that bind a *directory* start normally and read the empty directory on the boot disk instead of the vault. Nothing reports an error, so the vault appears to be up while serving nothing.
 
-Restarting the Docker daemon does not correct this. Container-Optimized OS enables `live-restore`, so containers keep running across a daemon restart and keep the mount they already resolved. Restarting each container individually does correct it, because a container start re-resolves its bind sources. `rebind-containers.sh` does that once the mount is confirmed present, and includes containers that have already exited — those are the ones that failed on a file mount.
+The second is the dangerous one, and it is why the stack does not rely on Docker to start it.
 
-The cost is that the stack restarts once per boot, a few seconds after it first comes up.
+### The restart policy decides who starts the stack
+
+Docker starts a container at daemon start according to its restart policy. Measured on Container-Optimized OS 129:
+
+| Policy | Started by the daemon at boot |
+|---|---|
+| `always` | yes |
+| `unless-stopped` | yes |
+| `on-failure` | yes |
+| `no` | no |
+
+Only `no` keeps the daemon out of it. `docker-compose.yml` therefore reads its policy from a variable:
+
+```
+restart: ${BWGC_RESTART_POLICY:-always}
+```
+
+A deployment that never sets the variable keeps the behaviour it has always had. `migrate-to-data-disk.sh` sets `BWGC_RESTART_POLICY=no` in `.env` once the data disk exists, because from that point cloud-init owns startup.
+
+Do not set `BWGC_RESTART_POLICY=no` by hand on a deployment without this metadata. Nothing would start the stack at all.
+
+### What starts it instead
+
+`bwgc.service` runs after the mount and recreates the stack:
+
+```
+compose down --remove-orphans
+compose up -d
+```
+
+It tears down first rather than calling `up` alone. `up` leaves an already-running container alone, and Docker resolves a bind source when the container starts, so a container that came up on the wrong path stays there. COS enables `live-restore`, so restarting the daemon does not correct it either. Only recreating the container does.
+
+Because `no` gives up Docker's own crash recovery, `bwgc-supervise.timer` runs `compose up -d` every five minutes. That leaves running containers untouched and starts anything that has stopped. A crashed container is therefore back within five minutes rather than immediately, which is the cost of the trade.
+
+A boot now looks like this:
+
+```
+21s  docker.service started, no containers
+30s  cloud-init mounts the data disk
+32s  bwgc.service starts the stack
+39s  all six containers up
+```
 
 ## Reading the metadata on a running instance
 
@@ -82,13 +127,13 @@ Confirm cloud-init applied it:
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'findmnt -no SOURCE,TARGET /mnt/disks/bwgc; systemctl is-enabled cos-update-reboot.timer'
 ```
 
-Confirm the rebind ran:
+Confirm the stack was started by cloud-init and not by Docker:
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo journalctl -b | grep rebind:'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'systemctl is-active bwgc.service bwgc-supervise.timer; sudo journalctl -b -u bwgc.service'
 ```
 
-A healthy boot logs one line naming the number of containers restarted.
+A healthy boot logs `bwgc: recreating the stack against /mnt/disks/bwgc` and finishes without error.
 
 ## Changing it
 

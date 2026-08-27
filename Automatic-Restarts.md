@@ -1,4 +1,6 @@
-Container-Optimized OS stages security updates but does not reboot to apply them. A systemd timer checks once a day and reboots only when an update is actually staged. Containers come back on their own: every service in `docker-compose.yml` sets `restart: always` or `restart: on-failure`.
+Container-Optimized OS stages security updates but does not reboot to apply them. A systemd timer checks once a day and reboots only when an update is actually staged.
+
+The containers come back afterwards, but what brings them back depends on the deployment. Without a data disk, Docker's own restart policy does it. On a deployment migrated to a data disk, `BWGC_RESTART_POLICY=no` keeps Docker from starting the stack before the disk is mounted, and `bwgc.service` starts it instead. See [Instance Metadata](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Instance-Metadata#who-starts-the-containers).
 
 # Install
 
