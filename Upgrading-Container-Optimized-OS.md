@@ -81,7 +81,9 @@ gcloud compute images describe $SRC_IMAGE --project cos-cloud --format='value(fa
 cos-stable	DEPRECATED
 ```
 
-`DEPRECATED` here only means a newer build exists, which is true of almost every image eventually. It is not the interesting answer.
+A blank second field means the family is not deprecated at all, which is what a
+live LTS milestone returns. `DEPRECATED` only means a newer build exists, which
+is true of almost every image eventually. It is not the interesting answer.
 
 The question that matters is whether your **milestone** is still supported. Milestone-pinned families are always named `-lts`; the rolling channels (`cos-stable`, `cos-beta`, `cos-dev`) carry no milestone number, so an instance built from one still sits on whichever milestone that image came from.
 
@@ -152,6 +154,10 @@ newest live LTS family: cos-129-lts
   to          bitwarden-129  (cos-129-lts, 10GB pd-standard)
   data disk   bwgc-data  ->  /mnt/disks/bwgc
   zone        us-central1-a
+
+  bitwarden and its boot disk are DELETED before the replacement is built.
+  bwgc-data is detached first and keeps your vault. There is no way back
+  to the old milestone afterwards.
 Proceed? [y/N]
 ```
 
@@ -162,6 +168,8 @@ Type `y`.
 ```
 backup pulled to /home/you/bwgc/bwgc-backups/bw_backup_....aes256
 KEEP THIS until the new instance is confirmed working from a real client.
+It is encrypted with BACKUP_ENCRYPTION_KEY from your .env. Without that key it
+is useless -- record it now.
 ```
 
 This is your rollback. It is encrypted with the key you recorded in [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup).
@@ -336,20 +344,32 @@ gcloud compute scp ~/bwgc/bwgc-backups/bw_backup_*.aes256 $INSTANCE:~/ --zone $Z
 Then, in an interactive session on the instance, get a deployment to restore
 into and put the archive where the backup container looks:
 
+Restore into a new directory, not `~/bitwarden_gcloud`. On any instance this
+wiki builds that path is already a symlink to the data disk, so cloning over it
+fails and the commands after it would run against your live deployment:
+
 ```
-git clone https://github.com/dadatuputi/bitwarden_gcloud.git ~/bitwarden_gcloud
-cd ~/bitwarden_gcloud
-echo 'BACKUP_ENCRYPTION_KEY=paste-your-key-here' > .env
-mkdir -p bitwarden/backups
-mv ~/bw_backup_*.aes256 bitwarden/backups/
-docker-compose up -d backup
-docker-compose stop bitwarden
+git clone https://github.com/dadatuputi/bitwarden_gcloud.git ~/bwgc-restore && \
+cd ~/bwgc-restore && \
+echo 'BACKUP_ENCRYPTION_KEY=paste-your-key-here' > .env && \
+mkdir -p bitwarden/backups && \
+mv ~/bw_backup_*.aes256 bitwarden/backups/ && \
+docker-compose up -d backup && \
 docker exec -it backup backup restore /data/backups/bw_backup_YYYY-MM-DD-HHMMSS.tar.gz.aes256
-docker-compose up -d
+```
+
+The commands are chained with `&&` deliberately: if the clone fails, nothing
+after it runs. Once the restore reports success, point `~/bitwarden_gcloud` at
+the restored copy and start the stack:
+
+```
+rm -f ~/bitwarden_gcloud && ln -s ~/bwgc-restore ~/bitwarden_gcloud
+cd ~/bwgc-restore && docker-compose up -d
 ```
 
 The real `.env` comes back from inside the archive, so the one written here only
-needs the key.
+needs the key — provided `BACKUP_ENV=true` was set when the backup was taken.
+The maintenance scripts require that, so any backup they produced has it.
 
 ---
 
@@ -373,7 +393,11 @@ within 3 GB of filling the default size?
            no  -> stop, and offer --force
 ```
 
-The ceiling is what the allowance leaves beside the boot disk, and the boot disk size comes from the image. With today's 10 GB minimum that is 20 GB, and it moves on its own if a milestone ever needs more.
+The ceiling is what the allowance leaves beside **your** boot disk, which the
+script reads from the instance rather than assuming. A deployment built from the
+old instructions has a 30 GB boot disk and no free-tier room for a data disk at
+all; the script prices the overage and asks, and this upgrade is what ends it by
+rebuilding the boot disk at 10 GB. On a 10 GB boot disk the ceiling is 20 GB.
 
 | Vault | Data disk | Result |
 |---|---|---|

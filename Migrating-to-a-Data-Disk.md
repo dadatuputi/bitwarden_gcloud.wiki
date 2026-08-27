@@ -110,9 +110,9 @@ Two different outcomes hide behind "does not fit", and they behave differently:
 Do not walk away here. The script stops and asks before anything irreversible,
 and it will sit at a prompt indefinitely.
 
-**Every prompt defaults to no.** They all read `[y/N]`, in both scripts. Pressing
-Enter without typing anything aborts the run — it does not accept the default.
-Type `y`.
+**Every prompt defaults to no.** They all read `[y/N]`, in both scripts, so
+pressing Enter takes the safe answer and aborts the run. To continue you have to
+type `y`.
 
 Which prompts you see depends on your deployment, so this is not an exhaustive
 list. On a normal run expect:

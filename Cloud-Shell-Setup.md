@@ -28,9 +28,12 @@ gcloud projects list
 ```
 
 ```
-PROJECT_ID              NAME                 PROJECT_NUMBER
-my-vault-project        My Vault Project     123456789012
+PROJECT_ID              NAME                 PROJECT_NUMBER   ...
+my-vault-project        My Vault Project     123456789012     ...
 ```
+
+`gcloud` adds columns between releases, so yours may show more than these. Only
+`PROJECT_ID` matters here.
 
 Set it, substituting your own `PROJECT_ID`:
 
@@ -58,8 +61,8 @@ gcloud compute instances list
 ```
 
 ```
-NAME       ZONE           MACHINE_TYPE  STATUS
-bitwarden  us-central1-a  e2-micro      RUNNING
+NAME       ZONE           MACHINE_TYPE  ...  STATUS
+bitwarden  us-central1-a  e2-micro       ...  RUNNING
 ```
 
 Set these once. Every command on the maintenance pages uses them, so nothing there needs editing:
@@ -93,7 +96,11 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd ~/
 The `. ~/.bwgc-compose.sh` prefix is not optional over ssh. See
 [Running compose commands yourself](#running-compose-commands-yourself) below.
 
-The maintenance scripts take a backup and download it into this Cloud Shell session. That archive is encrypted with this key, and the `.env` holding the key is *inside* the archive. Without it recorded separately, the backup cannot be opened.
+The maintenance scripts take a backup and download it into this Cloud Shell session. That archive is encrypted with this key, and the `.env` holding the key is
+*inside* the archive — but only when `BACKUP_ENV=true` is set. It ships `false`,
+in which case the archive holds the vault database and nothing else. The
+maintenance scripts refuse to run until it is `true`, because the backup they
+take is your rollback. Without it recorded separately, the backup cannot be opened.
 
 The command looks in both possible locations, because the deployment moves from your home directory to the data disk during migration.
 
@@ -101,12 +108,12 @@ The command looks in both possible locations, because the deployment moves from 
 
 # Step 5. Download the scripts
 
-Three files: the two scripts and the shared library they both source. They must sit in the same directory.
+Four files: the two maintenance scripts, the shared library they source, and the timer installer that [Automatic Restarts](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Automatic-Restarts) uses. They must sit in the same directory.
 
 ```
 mkdir -p ~/bwgc && cd ~/bwgc
-for f in lib-bwgc-cloudinit.sh migrate-to-data-disk.sh upgrade-cos.sh; do curl -fsSLO "https://raw.githubusercontent.com/dadatuputi/bitwarden_gcloud/master/utilities/$f"; done
-chmod +x migrate-to-data-disk.sh upgrade-cos.sh
+for f in lib-bwgc-cloudinit.sh migrate-to-data-disk.sh upgrade-cos.sh install-cos-update-reboot.sh; do curl -fsSLO "https://raw.githubusercontent.com/dadatuputi/bitwarden_gcloud/master/utilities/$f"; done
+chmod +x migrate-to-data-disk.sh upgrade-cos.sh install-cos-update-reboot.sh
 ```
 
 Check you have all three:
@@ -116,12 +123,13 @@ ls ~/bwgc
 ```
 
 ```
+install-cos-update-reboot.sh
 lib-bwgc-cloudinit.sh
 migrate-to-data-disk.sh
 upgrade-cos.sh
 ```
 
-All three must be there. `curl -f` writes nothing when a file is missing, so a
+All four must be there. `curl -f` writes nothing when a file is missing, so a
 short listing means the download failed rather than that a file is empty.
 
 These delete instances and create disks. Read them before running them:
@@ -157,11 +165,13 @@ which reads no startup files at all, and Container-Optimized OS has nowhere to
 put a `docker-compose` executable that would help: every directory on `PATH` is
 on the read-only root, and `/home` and `/var` are both mounted `noexec`.
 
-If the file is missing — it lives on the instance, not the data disk, so a
-replaced instance starts without it — reinstall it:
+If the file is missing, reinstall it. It lives on the instance rather than the
+data disk, so anything that rebuilds the home directory loses it. The upgrade
+puts it back on the replacement itself, so this is for repairs rather than part
+of the documented upgrade path:
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && ./utilities/install-alias.sh'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && sh utilities/install-alias.sh'
 ```
 
 ---
