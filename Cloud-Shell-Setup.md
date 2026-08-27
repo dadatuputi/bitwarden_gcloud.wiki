@@ -84,7 +84,14 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo grep "^BACKUP_ENCRYPTI
 If that prints nothing, the key is not set. It ships commented out in
 `.env.template`, and the maintenance scripts refuse to run without it, because
 the backup they download would be an archive you cannot open. Set it in `.env`,
-run `docker-compose up -d`, and come back.
+bring the stack up, and come back:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd ~/bitwarden_gcloud && docker-compose up -d'
+```
+
+The `. ~/.bwgc-compose.sh` prefix is not optional over ssh. See
+[Running compose commands yourself](#running-compose-commands-yourself) below.
 
 The maintenance scripts take a backup and download it into this Cloud Shell session. That archive is encrypted with this key, and the `.env` holding the key is *inside* the archive. Without it recorded separately, the backup cannot be opened.
 

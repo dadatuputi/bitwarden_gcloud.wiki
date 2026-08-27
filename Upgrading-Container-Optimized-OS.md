@@ -5,7 +5,7 @@ A running Container-Optimized OS instance never moves to a newer milestone. Patc
 > **Prerequisite.** Your vault must already be on its own persistent disk. If it is not, do [Migrating to a Data Disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk) first — once, then never again. Check with:
 >
 > ```
-> gcloud compute ssh INSTANCE --zone ZONE --command 'df -h /mnt/disks/bwgc'
+> gcloud compute ssh $INSTANCE --zone $ZONE --command 'df -h /mnt/disks/bwgc'
 > ```
 
 Work through the verification steps rather than assuming success, and delete nothing until the vault serves from the new instance.
@@ -24,7 +24,7 @@ Upgrading is a swap: the vault's disk detaches from the old instance and attache
 Check:
 
 ```
-gcloud compute ssh INSTANCE --zone ZONE --command 'df -h /mnt/disks/bwgc'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'df -h /mnt/disks/bwgc'
 ```
 
 | Result | Go to |
@@ -225,7 +225,7 @@ Jails should be listed. A count of `0` means fail2ban started but is protecting 
 ## Step 12. Check backups work on the new host
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker exec backup ash /backup.sh local,rclone'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker exec backup ash /backup.sh local'
 ```
 
 ## Step 13. Check the vault from outside
@@ -269,9 +269,17 @@ x-frame-options: DENY
 
 ```
 gcloud compute disks list --filter='-users:*'
+gcloud compute addresses list --filter='status!=IN_USE'
 ```
 
-Anything listed is unattached and still counts against your 30 GB. Delete what you do not need.
+Any disk listed is unattached and still counts against your 30 GB. Any address
+listed is reserved but attached to nothing, which bills on its own — the upgrade
+reserves your external IP in Step 7 so the replacement keeps it, and that
+reservation outlives the instance. Delete what you do not need:
+
+```
+gcloud compute addresses delete NAME --region $REGION
+```
 
 ---
 
@@ -285,7 +293,15 @@ The data disk is never rewritten by the upgrade, so it carries your vault either
 ./upgrade-cos.sh --instance $INSTANCE --zone $ZONE --image-family cos-125-lts
 ```
 
+> The script asks two questions: `Proceed?` and, because deleting first is the
+> default, `Delete ... now, before the replacement exists?`. Both default to no,
+> so both need a typed `y`.
+
 **If the data disk itself is lost**, restore from the archive downloaded in Step 6. On a fresh deployment, write a minimal `.env` containing only the key you recorded in [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup) — the real `.env` comes back from inside the archive:
+
+Run these in an interactive session (`gcloud compute ssh $INSTANCE --zone $ZONE`),
+not as `--command` one-liners: `docker-compose` is a shell function, and a
+non-interactive shell does not load it.
 
 ```
 echo 'BACKUP_ENCRYPTION_KEY=paste-your-key-here' > .env

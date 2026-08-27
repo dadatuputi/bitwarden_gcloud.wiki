@@ -19,8 +19,16 @@ present but exited. Check:
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker ps --format "{{.Names}}" | grep -qx backup && echo running || echo NOT running'
 ```
 
-If it is not running, set both keys in `~/bitwarden_gcloud/.env` on the instance
-and bring the stack up before continuing. The script checks this before it
+If it is not running, set both in `~/bitwarden_gcloud/.env` on the instance and
+bring the stack up before continuing. `BACKUP` names a method rather than taking
+a boolean — `local` is enough for the migration, and the
+[Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup) page covers
+`email` and `rclone`:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && grep -q "^BACKUP=" .env || echo "BACKUP=local" >> .env'
+gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd ~/bitwarden_gcloud && docker-compose up -d'
+``` The script checks this before it
 changes anything and stops if either is missing.
 
 Everything below assumes those are done. If your Cloud Shell has timed out since, re-export the two variables:
@@ -74,7 +82,22 @@ Proceed? [y/N]
 
 Type `y`.
 
-## Step 4. Wait through the steps
+## Step 4. Stay at the keyboard
+
+Do not walk away here. The script asks four questions in total, and this step
+covers two of them. Its own numbering (`Step N/7`) is not this page's: script
+steps 1/7 to 5/7 all happen inside this one.
+
+| Prompt | Default | What it means |
+|---|---|---|
+| `Proceed?` | **no** | The plan in Step 3. Already answered. |
+| `Replace the user-data metadata?` | **yes** | Records the disk layout on the instance. Say yes. It is printed after the whole cloud-config, twice, so scroll. |
+| `Reboot ... to prove the mount survives?` | **no** | Step 5 below. |
+| `Remove the old copy and create the symlink?` | **yes** | Step 7 below, offered here. Saying yes does it now. |
+
+The two that default to yes take a bare Enter. A script that appears to have
+stopped is usually sitting on one of them.
+
 
 The script reclaims disk space, backs up and verifies the archive, creates and formats the disk, copies the deployment across, and writes the layout into instance metadata. See [Instance Metadata](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Instance-Metadata) for what that metadata contains and why the instance needs it.
 
@@ -114,9 +137,14 @@ Then open your vault in a browser and log in. Check that your entries and attach
 
 ## Step 7. Remove the old copy
 
-Only after that login succeeds. This deletes the copy in your home directory and
-puts a symlink in its place, so `~/bitwarden_gcloud` still works. `sudo` is
-needed because the containers write as root:
+The script already offered this at the end of its run, before you could log in
+and check. If you said yes there, it is done — `~/bitwarden_gcloud` is now a
+symlink and there is nothing to do here.
+
+If you said no, and only now that the login in Step 6 has succeeded, run it
+yourself. This deletes the copy in your home directory and puts a symlink in its
+place, so `~/bitwarden_gcloud` keeps working. `sudo` is needed because the
+containers write as root:
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo rm -rf ~/bitwarden_gcloud && ln -s /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud'
