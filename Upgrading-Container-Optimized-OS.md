@@ -1,186 +1,205 @@
 A running Container-Optimized OS instance never moves to a newer milestone. Patches arrive within the milestone it was built on, and when that milestone stops shipping builds the instance stops receiving them. Moving milestones means building a new instance.
 
-Two scripts do it. Run both from [Cloud Shell](https://shell.cloud.google.com/) — they need `gcloud`, which COS does not ship.
+This page walks through it. Two scripts do the work:
+
+| Script | When |
+|---|---|
+| `utilities/migrate-to-data-disk.sh` | Once, ever. Moves the vault onto its own disk. |
+| `utilities/upgrade-cos.sh` | Every upgrade after that. |
+
+Once the vault is on its own disk, upgrading never touches your data — the disk detaches from the old instance and attaches to the new one.
+
+Everything runs in [Cloud Shell](https://shell.cloud.google.com/), which has `gcloud` already installed and authenticated. COS does not ship `gcloud`, so these cannot run on the instance itself.
+
+Work through the verification steps rather than assuming success, and delete nothing until the vault serves from the new instance.
+
+---
+
+# Part 1 — Set up your session
+
+## Step 1. Open Cloud Shell
+
+Go to [shell.cloud.google.com](https://shell.cloud.google.com/) and wait for the prompt.
+
+## Step 2. Set your instance name and zone
+
+Find them:
 
 ```
-utilities/migrate-to-data-disk.sh   once, ever: move the vault to its own disk
-utilities/upgrade-cos.sh            every upgrade after that
+gcloud compute instances list
 ```
 
-Once the vault is on its own disk, an upgrade never touches your data — the disk detaches from the old instance and attaches to the new one.
-
-> **Status.** Individual commands here are verified against a live COS 109 host. The end-to-end run has not been performed. Work through the verification section rather than assuming success, and delete nothing until the vault serves from the new instance.
-
-## Are you on a supported milestone?
+You will see something like:
 
 ```
-$ grep -E 'VERSION|BUILD_ID' /etc/os-release
-VERSION=109
-BUILD_ID=17800.570.50
-```
-
-Ask whether that milestone's image family still exists. Google withdraws the family pointer at end of support:
-
-```
-$ gcloud compute images describe-from-family cos-109-lts --project cos-cloud
-ERROR: (gcloud.compute.images.describe-from-family) NOT_FOUND: The resource
-'projects/cos-cloud/global/images/family/cos-109-lts' was not found
-```
-
-That error **is** the end-of-support signal. A supported milestone answers:
-
-```
-$ gcloud compute images describe-from-family cos-129-lts --project cos-cloud \
-    --format='value(name,diskSizeGb)'
-cos-129-19506-299-161	10
-```
-
-List everything currently published:
-
-```
-$ for m in 117 121 125 129 133 137; do
-    printf '%-14s ' "cos-$m-lts"
-    gcloud compute images describe-from-family "cos-$m-lts" --project cos-cloud \
-      --format='value(name)' 2>/dev/null || echo 'not published'
-  done
-```
-
-Do not read *image* deprecation to answer this. Every individual build is marked deprecated as a newer one supersedes it inside a perfectly healthy family, so an image listing reports live milestones as dead.
-
-## What the update timer does not do
-
-If you installed the timer from `utilities/`, it reboots into staged updates and keeps you patched **within** your milestone. It cannot move you between milestones, and once a milestone stops shipping it correctly finds nothing, forever.
-
-```
-$ systemctl list-timers cos-update-reboot.timer --no-pager
-$ journalctl -u cos-update-reboot.service --no-pager | tail -5
-cos-update-reboot: nothing staged, not rebooting
-```
-
-The two are complements. Keep the timer; use these scripts to change milestone.
-
-## Before you start
-
-**Record `BACKUP_ENCRYPTION_KEY` somewhere off the instance.**
-
-```
-$ grep BACKUP_ENCRYPTION_KEY .env
-```
-
-The scripts take a backup and pull it into your Cloud Shell session. That archive is encrypted with this key, and the `.env` holding the key is *inside* the archive. Without it separately recorded, the backup is inert.
-
-**Get the repository into Cloud Shell:**
-
-```
-$ git clone https://github.com/dadatuputi/bitwarden_gcloud.git
-$ cd bitwarden_gcloud
-$ gcloud compute instances list
 NAME       ZONE           MACHINE_TYPE  STATUS
 bitwarden  us-central1-a  e2-micro      RUNNING
 ```
 
-## Free tier arithmetic
-
-The Always Free tier covers **30 GB of standard persistent disk**. Two things bill quietly:
-
-- Only `pd-standard` is free. `pd-balanced` and `pd-ssd` charge from the first gigabyte. Both scripts pass `--type=pd-standard`.
-- Snapshots are never free. Keeping "a snapshot of the last good image" is the one intuitive approach that generates a bill.
-- The instance allowance is **by time, not by instance**. Two `e2-micro` instances running at once draw down the same pool at twice the rate, so `--overlap` costs instance-hours as well as disk. The default deletes first and avoids both.
-
-Sizing:
-
-| | |
-|---|---|
-| Boot disk | Whatever the image declares it needs — 10 GB for every milestone since 2019 |
-| Data disk | 15 GB, expanded toward the ceiling if the vault is close to filling it |
-| Steady state | 25 GB, leaving 5 GB spare |
-
-`upgrade-cos.sh` deletes the old instance before creating its replacement, so a second boot disk never coexists with the first, and 25 GB is the peak.
-
-It reads the requirement rather than assuming it:
+Set these once. Every later command uses them, so nothing below needs editing:
 
 ```
-$ gcloud compute images describe-from-family cos-129-lts --project cos-cloud \
-    --format='value(diskSizeGb)'
-10
+export INSTANCE=bitwarden
+export ZONE=us-central1-a
 ```
 
-If a future milestone ever declares more than 15 GB, boot plus data would exceed the free tier. The script stops rather than start billing quietly:
+Replace the two values with what the previous command showed.
+
+## Step 3. Record your backup encryption key
 
 ```
-STOPPING: cos-141-lts requires a 16GB boot disk.
-
-The data disk is 15GB and the free tier covers 30GB of pd-standard in total,
-so a 16GB boot disk alongside it would bill.
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep BACKUP_ENCRYPTION_KEY ~/bitwarden_gcloud/.env'
 ```
 
-That has never happened across 22 milestones and seven years, but it needs a decision rather than a default if it does.
+**Copy the value somewhere outside this instance — a password manager entry, not a note on the box.**
 
-## Part 1: move the vault to its own disk
+The scripts take a backup and download it into your Cloud Shell session. That archive is encrypted with this key, and the `.env` holding the key is *inside* the archive. Without it recorded separately, the backup cannot be opened.
 
-Run once. Every later upgrade is Part 2 alone.
-
-```
-$ ./utilities/migrate-to-data-disk.sh --instance bitwarden --zone us-central1-a
-```
-
-It prints a plan and asks before proceeding:
+## Step 4. Get the scripts
 
 ```
-=== Plan
-  instance    bitwarden  (us-central1-a)
-  deployment  /home/you/bitwarden_gcloud
-  new disk    bwgc-data  auto  pd-standard
-  mounted at  /mnt/disks/bwgc
-  This will reboot the instance to prove the mount survives.
-Proceed? [y/N]
+git clone https://github.com/dadatuputi/bitwarden_gcloud.git
+cd bitwarden_gcloud
 ```
 
-What it does, in order:
+---
 
-1. **Reclaims space** — prunes unused images and clears the vault log. On a long-running host this is often several gigabytes.
-2. **Backs up and verifies** — runs the real scheduled job, then confirms the archive decrypts and contains `db.sqlite3`.
-3. **Sizes and creates the data disk.** The vault is measured, then:
+# Part 2 — Check whether you need to upgrade
+
+## Step 5. Find your milestone
 
 ```
-within 3 GB of filling the default size?
-  no  -> use the default (15 GB)
-  yes -> room to expand?
-           yes -> expand to the free tier ceiling, with a warning
-           no  -> stop, and offer --force
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep -E "VERSION|BUILD_ID" /etc/os-release'
 ```
 
-The ceiling is whatever the allowance leaves beside the boot disk, so it moves on its own if a milestone ever needs more. With today's 10 GB boot disk that is 20 GB:
+Output:
 
-| Vault | Data disk | Result |
-|---|---|---|
-| up to 11 GB | 15 GB | 25 GB total, 5 GB spare |
-| 12–17 GB | 20 GB | prompts — 30 GB total, **no margin left** |
-| 18 GB or more | stops | `--force --disk-size <size>` to accept the charge |
+```
+VERSION=109
+VERSION_ID=109
+BUILD_ID=17800.570.50
+```
+
+Note the `VERSION` number.
+
+## Step 6. Check whether that milestone is still supported
+
+Substitute your number for `109`:
+
+```
+gcloud compute images describe-from-family cos-109-lts --project cos-cloud --format='value(name)'
+```
+
+If it is **out of support**, the family has been withdrawn and you get:
+
+```
+ERROR: (gcloud.compute.images.describe-from-family) NOT_FOUND: The resource
+'projects/cos-cloud/global/images/family/cos-109-lts' was not found
+```
+
+That error is the answer: this milestone receives no further security patches, and this page applies.
+
+If it is **still supported** you get an image name instead, and upgrading is optional.
+
+## Step 7. See which milestones are available
+
+```
+for m in 117 121 125 129 133 137 141; do printf '%-14s ' "cos-$m-lts"; gcloud compute images describe-from-family "cos-$m-lts" --project cos-cloud --format='value(name)' 2>/dev/null || echo 'not published'; done
+```
+
+The highest one that returns a name is where you are going. The scripts pick it automatically; this is only so you know what to expect.
+
+> Do not answer this question by looking at *image* deprecation. Every individual build is marked deprecated when a newer one replaces it inside a perfectly healthy family, so an image listing reports live milestones as dead.
+
+---
+
+# Part 3 — Move the vault onto its own disk
+
+Run this once. Every future upgrade is Part 4 alone.
+
+## Step 8. Start the migration
+
+```
+./utilities/migrate-to-data-disk.sh --instance $INSTANCE --zone $ZONE
+```
+
+## Step 9. Read the sizing decision
+
+The script measures your vault and picks a disk size:
 
 ```
 Vault is 1 GB; data disk will be 15GB (boot 10 GB, free tier 30 GB).
 ```
 
-The middle case warns before proceeding: 20 GB of data alongside a 10 GB boot disk is the entire allowance. A later milestone needing a bigger boot disk would no longer fit, and disks cannot be shrunk — moving to a smaller one means creating it and restoring onto it.
-
-4. **Formats and copies** the deployment across.
-5. **Writes the layout into instance metadata** as cloud-init. This matters: COS mounts `/etc` on tmpfs, so a `.mount` unit written to `/etc/systemd/system` disappears at the next reboot. cloud-init reapplies on every boot and is the mechanism Google documents.
-6. **Reboots and verifies the mount returned** — deliberately, before you trust it.
-
-Afterwards the old copy is still in place. Log into the vault from a real client, confirm your entries, then:
+If your vault is close to filling the default, it offers to expand and warns you why that matters:
 
 ```
-$ gcloud compute ssh bitwarden --zone us-central1-a --command 'rm -rf ~/bitwarden_gcloud'
+Vault is 13 GB, within 3 GB of filling a 15 GB disk.
+Expanding the data disk to 20 GB.
+
+WARNING: 20 GB of data plus a 10 GB boot disk is the whole 30 GB free tier
+allowance, with nothing spare.
 ```
 
-## Part 2: upgrade the milestone
+If nothing fits inside the free tier, it stops and tells you how to override.
+
+## Step 10. Confirm the plan
 
 ```
-$ ./utilities/upgrade-cos.sh --instance bitwarden --zone us-central1-a
+=== Plan
+  instance    bitwarden  (us-central1-a)
+  deployment  /home/you/bitwarden_gcloud
+  new disk    bwgc-data  15GB  pd-standard
+  mounted at  /mnt/disks/bwgc
+  This will reboot the instance to prove the mount survives.
+Proceed? [y/N]
 ```
 
-It resolves the newest live LTS family itself:
+Type `y`.
+
+## Step 11. Wait through the steps
+
+The script reclaims disk space, backs up and verifies the archive, creates and formats the disk, copies the deployment across, and writes the layout into instance metadata.
+
+That last part matters: COS mounts `/etc` on tmpfs, so a `.mount` unit written to `/etc/systemd/system` disappears at the next reboot. The layout goes into cloud-init instead, which reapplies on every boot.
+
+## Step 12. Approve the reboot
+
+```
+Reboot bitwarden now to prove the mount survives? [y/N]
+```
+
+Type `y`. **This is deliberate.** A mount that does not come back after a reboot produces a vault that starts against an empty directory, and it is far better to discover that now than during an upgrade.
+
+The instance takes a couple of minutes to return. The script waits, then prints the mount and the running containers.
+
+## Step 13. Confirm the vault works
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'df -h /mnt/disks/bwgc && docker ps --format "{{.Names}}\t{{.Status}}"'
+```
+
+Then open your vault in a browser and log in. Check that your entries and attachments are there.
+
+## Step 14. Remove the old copy
+
+Only after that login succeeds:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'rm -rf ~/bitwarden_gcloud'
+```
+
+---
+
+# Part 4 — Upgrade the milestone
+
+## Step 15. Start the upgrade
+
+```
+./utilities/upgrade-cos.sh --instance $INSTANCE --zone $ZONE
+```
+
+## Step 16. Confirm the plan
 
 ```
 === Resolving the target milestone
@@ -194,72 +213,158 @@ newest live LTS family: cos-129-lts
 Proceed? [y/N]
 ```
 
-Then:
+Type `y`.
 
-1. Backs up, verifies, and **pulls the archive into Cloud Shell** — `./bwgc-backups/`. Not every deployment has rclone configured, and this is run by hand, so a local copy is the one rollback that can be guaranteed.
-2. Stops the stack, unmounts, detaches the data disk.
-3. **Deletes the old instance**, then creates the replacement with the data disk attached from first boot, so cloud-init finds it.
-4. Starts the stack and verifies.
-
-Deleting first is deliberate. The boot disk holds nothing unique — the OS is read-only and Docker images re-pull for free — and it keeps only one boot disk in existence, leaving the rest of the allowance for data. `--overlap` keeps the old instance until the new one verifies, which only fits the free tier when the data disk is 10 GB or smaller.
-
-No `--address` flag, and none needed: the `ddns` container repoints DNS when the stack starts.
-
-## Verification
-
-Work through all of it before deleting anything.
+## Step 17. Note where your backup landed
 
 ```
-$ gcloud compute ssh bitwarden-129 --zone us-central1-a
-$ grep -E 'VERSION|BUILD_ID' /etc/os-release      # the new milestone
-$ docker --version                                # newer engine
-$ df -h /mnt/disks/bwgc                           # data disk mounted
-$ lsblk -o NAME,SIZE,TYPE | head -4               # boot disk split
-$ docker ps -a --format '{{.Names}}\t{{.Status}}' # all Up, bitwarden healthy
-$ docker exec fail2ban fail2ban-client status     # jails listed, not 0
-$ docker exec backup ash /backup.sh local,rclone  # backups work on the new host
-$ systemctl list-timers cos-update-reboot.timer --no-pager
+backup pulled to /home/you/bitwarden_gcloud/bwgc-backups/bw_backup_....aes256
+KEEP THIS until the new instance is confirmed working from a real client.
 ```
 
-Then from outside:
+This is your rollback. It is encrypted with the key from Step 3.
+
+## Step 18. Let it run
+
+The script stops the stack, detaches the data disk, **deletes the old instance**, then creates the replacement with the disk attached from first boot.
+
+Deleting first is deliberate: it keeps only one boot disk and one instance in existence, so neither the disk allowance nor the instance-hours allowance is drawn down twice. Your data is on the detached disk and in the backup you just downloaded.
+
+There is no DNS step. The `ddns` container repoints your record when the stack starts.
+
+## Step 19. Confirm the new instance
+
+The new instance has a new name. Point your variable at it:
 
 ```
-$ curl -sI https://YOUR_DOMAIN/api/version | head -1
+export INSTANCE=${INSTANCE}-129
+```
+
+Use whatever milestone number the script reported.
+
+---
+
+# Part 5 — Verify
+
+## Step 20. Check the instance
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep -E "VERSION|BUILD_ID" /etc/os-release; docker --version; df -h /mnt/disks/bwgc; lsblk -o NAME,SIZE,TYPE | head -4'
+```
+
+You want the new milestone, a newer Docker, and the data disk mounted.
+
+## Step 21. Check the containers
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker ps -a --format "{{.Names}}\t{{.Status}}"'
+```
+
+Every service `Up`, and `bitwarden` showing `healthy`.
+
+## Step 22. Check fail2ban
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker exec fail2ban fail2ban-client status'
+```
+
+Jails should be listed. A count of `0` means fail2ban started but is protecting nothing.
+
+## Step 23. Check backups work on the new host
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker exec backup ash /backup.sh local,rclone'
+```
+
+## Step 24. Check the vault from outside
+
+Substitute your domain:
+
+```
+curl -sI https://YOUR_DOMAIN/api/version | head -1
+```
+
+```
 HTTP/2 200
-$ curl -sI https://YOUR_DOMAIN/admin | grep -i x-frame-options
+```
+
+And that the security headers reach subpaths, not just the root:
+
+```
+curl -sI https://YOUR_DOMAIN/admin | grep -i x-frame-options
+```
+
+```
 x-frame-options: DENY
 ```
 
-**Then log in from a real client and check your entries and attachments.** A vault returning 200 is not the same as a vault with your data in it.
+## Step 25. Log in from a real client
 
-## Rollback
+**Do this before deleting anything.** A vault returning `200` is not the same as a vault with your data in it. Check entries and attachments.
 
-The data disk is never rewritten by `upgrade-cos.sh`, so it carries your vault either way. Rolling back is the same swap against the previous family:
-
-```
-$ ./utilities/upgrade-cos.sh --instance bitwarden-129 --zone us-central1-a \
-    --image-family cos-125-lts
-```
-
-If the data disk itself is ever lost, restore from the archive pulled into Cloud Shell. Write a minimal `.env` containing only the key you recorded, restore, and the real `.env` comes back from inside the archive:
+## Step 26. Look for anything still billing
 
 ```
-$ echo 'BACKUP_ENCRYPTION_KEY=<the key you recorded>' > .env
-$ mkdir -p bitwarden/backups
-$ cp ~/bwgc-backups/bw_backup_*.aes256 bitwarden/backups/
-$ docker-compose up -d backup
-$ docker-compose stop bitwarden
-$ docker exec -it backup backup restore /data/backups/bw_backup_<...>.aes256
-$ docker-compose up -d
+gcloud compute disks list --filter='-users:*'
 ```
 
-## Afterwards
+Anything listed is unattached and still counts against your 30 GB. Delete what you do not need.
 
-Check for disks nothing is using — they bill against your 30 GB:
+---
+
+# Rollback
+
+The data disk is never rewritten by the upgrade, so it carries your vault either way.
+
+**If the new milestone misbehaves**, run the same swap against the previous family:
 
 ```
-$ gcloud compute disks list --filter='-users:*'
+./utilities/upgrade-cos.sh --instance $INSTANCE --zone $ZONE --image-family cos-125-lts
 ```
+
+**If the data disk itself is lost**, restore from the archive downloaded in Step 17. On a fresh deployment, write a minimal `.env` containing only the key from Step 3 — the real `.env` comes back from inside the archive:
+
+```
+echo 'BACKUP_ENCRYPTION_KEY=paste-your-key-here' > .env
+mkdir -p bitwarden/backups
+cp ~/bwgc-backups/bw_backup_*.aes256 bitwarden/backups/
+docker-compose up -d backup
+docker-compose stop bitwarden
+docker exec -it backup backup restore /data/backups/bw_backup_YYYY-MM-DD-HHMMSS.tar.gz.aes256
+docker-compose up -d
+```
+
+---
+
+# Reference
+
+## Free tier
+
+The Always Free tier covers **30 GB of standard persistent disk** and one `e2-micro` in `us-west1`, `us-central1` or `us-east1`.
+
+- Only `pd-standard` is free. `pd-balanced` and `pd-ssd` charge from the first gigabyte. Both scripts pass `--type=pd-standard`.
+- Snapshots are never free. Keeping "a snapshot of the last good image" is the one intuitive approach that generates a bill.
+- The instance allowance is **by time, not by instance**. Two `e2-micro` instances running at once draw the same pool down at twice the rate, so `--overlap` costs instance-hours as well as disk. The default deletes first and avoids both.
+
+## Sizing
+
+```
+within 3 GB of filling the default size?
+  no  -> use the default (15 GB)
+  yes -> room to expand?
+           yes -> expand to the ceiling, with a warning
+           no  -> stop, and offer --force
+```
+
+The ceiling is what the allowance leaves beside the boot disk, and the boot disk size comes from the image. With today's 10 GB minimum that is 20 GB, and it moves on its own if a milestone ever needs more.
+
+| Vault | Data disk | Result |
+|---|---|---|
+| up to 11 GB | 15 GB | 25 GB total, 5 GB spare |
+| 12–17 GB | 20 GB | prompts first, no margin left |
+| 18 GB or more | stops | `--force --disk-size <size>` to accept the charge |
+
+Google has declared a 10 GB minimum for every COS milestone since 2019, across 22 milestones. The scripts read it rather than assume it.
 
 ## Options
 
@@ -268,13 +373,15 @@ migrate-to-data-disk.sh
   --instance NAME       required
   --zone ZONE           required
   --disk-name NAME      default bwgc-data
-  --disk-size SIZE      override the automatic size (default 15GB)
-  --force               size past the free tier and accept the charge
+  --disk-size SIZE      override the automatic size
   --mount PATH          default /mnt/disks/bwgc
   --reboot-time HH:MM   OS update reboot window, default 06:00
   --print-cloud-config  print the generated cloud-config and exit
   --yes                 skip prompts
+  --force               size past the free tier and accept the charge
+```
 
+```
 upgrade-cos.sh
   --instance NAME       required
   --zone ZONE           required
@@ -286,12 +393,21 @@ upgrade-cos.sh
   --yes                 skip prompts
 ```
 
+## What the update timer does not do
+
+If you installed the timer from `utilities/`, it reboots into staged updates and keeps you patched **within** your milestone. It cannot move you between milestones, and once a milestone stops shipping it correctly finds nothing, forever.
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'systemctl list-timers cos-update-reboot.timer --no-pager'
+```
+
+The two are complements. Keep the timer; use these scripts to change milestone.
+
 ## Limits
 
-- The end-to-end rebuild has not been performed. Individual commands are verified against a live milestone 109 host.
 - Assumes one instance, no external load balancer, and DNS handled by the `ddns` container. If you point DNS by hand, update it after the stack starts.
-- SSH host keys change with the instance; your client will warn.
-- `diskSizeGb` states what the image needs, not what its partitions consume. On a 30 GB disk COS uses 4.15 GB for OS partitions; the verification step prints the split on the new instance.
+- SSH host keys change with the instance; your client will warn on first connection.
+- `diskSizeGb` states what an image requires, not what its partitions consume. On a 30 GB disk COS uses 4.15 GB for OS partitions. Step 20 prints the split on the new instance.
 
 ## See also
 
