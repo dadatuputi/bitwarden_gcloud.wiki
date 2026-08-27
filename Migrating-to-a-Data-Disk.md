@@ -19,14 +19,20 @@ present but exited. Check:
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker ps --format "{{.Names}}" | grep -qx backup && echo running || echo NOT running'
 ```
 
-If it is not running, set both in `~/bitwarden_gcloud/.env` on the instance and
-bring the stack up before continuing. `BACKUP` names a method rather than taking
-a boolean — `local` is enough for the migration, and the
-[Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup) page covers
-`email` and `rclone`:
+Three settings are needed, and all three ship commented out or false:
+
+| Setting | Value | Why |
+|---|---|---|
+| `BACKUP` | `local` | Names a method, not a boolean. The [Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup) page covers `email` and `rclone`. |
+| `BACKUP_ENCRYPTION_KEY` | your key | Encrypts the archive, and the copy downloaded to Cloud Shell. |
+| `BACKUP_ENV` | `true` | Puts `.env` inside the archive. Without it a restore brings back the database but none of the settings the stack needs to start. |
+
+The script checks all three before it changes anything and stops if any is
+missing. Set them on the instance and bring the stack up:
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && grep -q "^BACKUP=" .env || echo "BACKUP=local" >> .env'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && sed -i "s/^BACKUP_ENV=.*/BACKUP_ENV=true/" .env; grep -q "^BACKUP_ENV=" .env || echo "BACKUP_ENV=true" >> .env'
 gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd ~/bitwarden_gcloud && docker-compose up -d'
 ```
 
