@@ -218,11 +218,20 @@ cp .env.template .env
 nano .env
 ```
 
-The file is self-documenting. It needs a domain name, DDNS credentials, and an
-email relay at minimum.
+The file is self-documenting. Four settings are required:
+
+| Setting | Why |
+|---|---|
+| `DOMAIN` | The name the vault is served on. |
+| `EMAIL` | Caddy's Let's Encrypt contact. The Caddyfile has `tls {$EMAIL}`, and Caddy cannot parse that line when it is empty, so the proxy will not start at all. |
+| `BACKUP` | Turns backups on. The maintenance scripts back up before they move or replace anything and refuse to run without it. |
+| `BACKUP_ENCRYPTION_KEY` | Encrypts those backups. Also required by the maintenance scripts. |
+
+DDNS credentials go in `ddns/ddclient.conf`, not here.
 
 - [Configure DDNS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/DDNS) — required
 - [Email Providers](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Email-Providers) — free SMTP relays
+- [Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup) — what `BACKUP` accepts
 
 Restrict it, since it holds the admin token and backup encryption key:
 

@@ -76,10 +76,15 @@ Replace the two values with what the previous command showed.
 # Step 4. Record your backup encryption key
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep BACKUP_ENCRYPTION_KEY $(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)/.env'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo grep "^BACKUP_ENCRYPTION_KEY=" $(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)/.env'
 ```
 
 **Copy the value somewhere outside this instance — a password manager entry, not a note on the box.**
+
+If that prints nothing, the key is not set. It ships commented out in
+`.env.template`, and the maintenance scripts refuse to run without it, because
+the backup they download would be an archive you cannot open. Set it in `.env`,
+run `docker-compose up -d`, and come back.
 
 The maintenance scripts take a backup and download it into this Cloud Shell session. That archive is encrypted with this key, and the `.env` holding the key is *inside* the archive. Without it recorded separately, the backup cannot be opened.
 
@@ -104,10 +109,13 @@ ls -l ~/bwgc
 ```
 
 ```
--rw-r--r-- 1 you you  2837 lib-bwgc-cloudinit.sh
--rwxr-xr-x 1 you you 10114 migrate-to-data-disk.sh
--rwxr-xr-x 1 you you 12863 upgrade-cos.sh
+lib-bwgc-cloudinit.sh
+migrate-to-data-disk.sh
+upgrade-cos.sh
 ```
+
+All three must be there. `curl -f` writes nothing when a file is missing, so a
+short listing means the download failed rather than that a file is empty.
 
 These delete instances and create disks. Read them before running them:
 

@@ -10,6 +10,19 @@ Everything runs in [Cloud Shell](https://shell.cloud.google.com/), which has `gc
 
 Work through [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup) first. It opens Cloud Shell, sets your project, exports `INSTANCE` and `ZONE`, records your backup encryption key, and downloads the scripts.
 
+The migration also needs backups switched on, because it takes and verifies one
+before it moves anything. `BACKUP` and `BACKUP_ENCRYPTION_KEY` both ship
+commented out, so a deployment that never enabled backups has the container
+present but exited. Check:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker ps --format "{{.Names}}" | grep -qx backup && echo running || echo NOT running'
+```
+
+If it is not running, set both keys in `~/bitwarden_gcloud/.env` on the instance
+and bring the stack up before continuing. The script checks this before it
+changes anything and stops if either is missing.
+
 Everything below assumes those are done. If your Cloud Shell has timed out since, re-export the two variables:
 
 ```
@@ -101,10 +114,12 @@ Then open your vault in a browser and log in. Check that your entries and attach
 
 ## Step 7. Remove the old copy
 
-Only after that login succeeds:
+Only after that login succeeds. This deletes the copy in your home directory and
+puts a symlink in its place, so `~/bitwarden_gcloud` still works. `sudo` is
+needed because the containers write as root:
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'rm -rf ~/bitwarden_gcloud'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo rm -rf ~/bitwarden_gcloud && ln -s /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud'
 ```
 
 ---
