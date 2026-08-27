@@ -20,7 +20,10 @@ Two constraints are worth knowing before you add a jail to `jail.local`.
 **One bad jail takes down all of them.** fail2ban does not skip a jail it cannot initialize — it aborts the server. A single misconfigured jail leaves the `bitwarden` and `bitwarden-admin` jails inactive too, so the vault runs with no brute-force protection. The container reports `Restarting (255)` and the reason appears only in `docker logs fail2ban`. Check after any change:
 
 ```
-$ docker exec fail2ban fail2ban-client status
+docker exec fail2ban fail2ban-client status
+```
+
+```
 Status
 |- Number of jail:	2
 `- Jail list:	bitwarden, bitwarden-admin

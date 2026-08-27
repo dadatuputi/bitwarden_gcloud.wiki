@@ -65,14 +65,68 @@ To decrypt an encrypted backup (.aes256), first decrypt using openssl:
 
 # Backup Restore
 
-To restore your backup, use the following command from your project directory:
+Restore overwrites `bitwarden/db.sqlite3` in place. **Stop the vault first** —
+restoring while vaultwarden holds the database open risks losing writes or
+corrupting it.
 
-```bash
-$ sudo docker exec -it backup backup.sh restore /data/backups/<backup filename>
+```
+docker-compose stop bitwarden
+docker exec -it backup backup restore /data/backups/<backup filename>
+docker-compose start bitwarden
 ```
 
-For example, 
+For example:
 
-```bash
-$ sudo docker exec -it backup backup.sh restore /data/backups/bw_backup_2025-05-16-120259.tar.gz.aes256
 ```
+docker exec -it backup backup restore /data/backups/bw_backup_2025-05-16-120259.tar.gz.aes256
+```
+
+The `backup` container does not mount the Docker socket, so it cannot stop the
+vault for you. It checks: if it cannot reach the Docker daemon to confirm the
+container is stopped, it refuses to run rather than overwriting a live database,
+and nothing is changed. If you have already stopped it from the host, set
+`RESTORE_FORCE=true` to proceed.
+
+---
+
+# Knowing when something has quietly stopped
+
+Two failures here produce no signal at all. A backup that stops running raises
+no error, because cron discards script output. And an operating system
+milestone that leaves support keeps working while receiving no security
+patches.
+
+The `backup` container checks both once a week and e-mails you through the SMTP
+settings you configured above. Run it by hand to see what it reports:
+
+```
+docker exec backup ash /backup.sh check
+```
+
+```
+INFO: Newest backup is within 8 days: bw_backup_YYYY-MM-DD-HHMMSS.tar.gz.aes256
+INFO: Status check passed: OS milestone supported, backups current.
+```
+
+When something is wrong it says so, and e-mails the same text:
+
+```
+Container-Optimized OS milestone 109 is no longer supported.
+
+The image family cos-109-lts has been withdrawn, so this host receives no
+further security patches for the OS, the kernel, containerd or Docker.
+```
+
+Set `BACKUP_EMAIL_NOTIFY=true` in `.env` or nothing is sent. Two optional
+settings control the rest:
+
+| Setting | Default | |
+|---|---|---|
+| `CHECK_SCHEDULE` | `0 6 * * 1` | Cron expression, or `disabled` to turn it off |
+| `BACKUP_MAX_AGE_DAYS` | `8` | Alert when the newest backup is older than this |
+
+A standing problem is reported once rather than every week, and again if it
+recurs after clearing.
+
+Acting on an end-of-support alert is
+[Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS).

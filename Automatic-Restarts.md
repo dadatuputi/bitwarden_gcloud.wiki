@@ -1,80 +1,107 @@
-Container-Optimized OS handles automatic updates independently, but requires a reboot to apply them. This guide explains how to set up automatic reboots when updates are available.
+Container-Optimized OS stages security updates but does not reboot to apply them. A systemd timer checks once a day and reboots only when an update is actually staged. Containers come back on their own: every service in `docker-compose.yml` sets `restart: always` or `restart: on-failure`.
 
-## Setup Instructions
+# Install
 
-### 1. Get the Script
-Download the [`reboot-on-update.sh`](https://github.com/dadatuputi/bitwarden_gcloud/raw/master/utilities/reboot-on-update.sh) script from the repository.
+Run from [Cloud Shell](https://shell.cloud.google.com/), not on the instance.
 
-![image](https://github.com/user-attachments/assets/65719a04-8c97-49b4-b79a-7125993ab31e)
-
-### 2. Customize Settings (Optional)
-Open the script to modify these variables if needed:
-- `TZ`: Your local timezone
-- `TIME`: Preferred reboot time (default: 06:00 UTC)
-
-### 3. Upload the Script
-1. Open your Google Cloud Console
-2. Navigate to Compute Engine
-3. Launch Cloud Shell Terminal
-4. Use the upload feature:
-    - Click the three-dot menu and select "Upload file"
-    
-        ![image](https://github.com/user-attachments/assets/45169949-9b6b-46e0-9f58-b7d6fa144d53)
-    - Click "Choose Files" and find `reboot-on-update.sh`
-    
-        ![image](https://github.com/user-attachments/assets/be0b410b-d3b1-4d45-8775-6939b65ef300)
-
-### 4. Configure VM Startup
-Apply the script to your instance:
-```bash
-gcloud compute instances add-metadata <instance> --metadata-from-file startup-script=reboot-on-update.sh
+```
+cd ~/bwgc
+./install-cos-update-reboot.sh
 ```
 
-![image](https://github.com/user-attachments/assets/7b356351-9491-4243-adf9-43e1a0e4931b)
+This prints a cloud-config and the `gcloud` command to apply it. It installs
+nothing itself, and that is deliberate: Container-Optimized OS mounts `/etc` on
+tmpfs, so a unit written to `/etc/systemd/system` works until the first reboot
+and then disappears. An update-and-reboot timer that does not survive a reboot
+is worse than none, because it looks installed.
 
+cloud-init reapplies on every boot, which is the mechanism Google documents for
+this.
 
-### 5. Verify Configuration
-1. Check your instance details in Compute Engine Console
-2. Look for the script under "Custom metadata"
-![image](https://github.com/user-attachments/assets/f690cca5-9983-4a00-8f07-c45c00cae0ce)
-3. Restart your VM : click on "Stop", then "Start/Resume"
-4. Verify the script is running:
-```bash
-sudo journalctl -u google-startup-scripts.service
+Apply what it printed:
 
-...
-
--- Boot f2e728002c611111902f2b9ddf59a696 --
-Jan 27 16:01:48 bitwarden systemd[1]: Starting google-startup-scripts.service...
-Jan 27 16:01:54 bitwarden google_metadata_script_runner[1592]: Starting startup scripts (version 20230726.00).
-Jan 27 16:01:54 bitwarden google_metadata_script_runner[1592]: Found startup-script in metadata.
-
-
-
-bitwarden ~ $ ps aux | grep startup
-root         518  0.0  0.5   7220  5856 ?        Ss   16:01   0:00 sshd: /usr/sbin/sshd -D -e [listener] 0 of 10-100 startups
-root        1592  0.0  1.7 1239276 17036 ?       Ssl  16:01   0:00 /usr/bin/google_metadata_script_runner startup
-root        6322  0.0  0.3   5556  3092 ?        S    16:01   0:00 sh /var/lib/google/metadata-scripts3137155146/startup-script
-
-
-
-bitwarden ~ $ sudo cat /var/lib/google/metadata-scripts3137155146/startup-script
-#!/usr/bin/env sh
-
-# Local timezone - use the TZ database name from https://en.wikipedia.org/wiki/List_of_tz_database_time_zones
-# e.g., Etc/UTC, America/New_York, etc
-TZ=Etc/UTC
-
-# Local time to schedule reboot
-TIME=06:00
-
-SCHEDULED=$(eval "date -d 'TZ=\"$TZ\" $TIME' +%H:%M")
-
-sleep 60 && update_engine_client --block_until_reboot_is_needed
-shutdown -r $SCHEDULED
+```
+gcloud compute instances add-metadata $INSTANCE --zone $ZONE --metadata-from-file user-data=/tmp/cloud-config.yaml
+gcloud compute instances reset $INSTANCE --zone $ZONE
 ```
 
-So, we can see that the startup script was loaded and is running. 
+> If you already have `user-data` metadata — you do, if you followed
+> [Installation](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation)
+> or [Migrating to a Data Disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk) —
+> the generated file already contains both the disk mount and the timer.
+> Replacing the metadata is correct. Save the current value first if you have
+> hand-edited it:
+>
+> ```
+> gcloud compute instances describe $INSTANCE --zone $ZONE --format="value(metadata.items.filter(\"key:user-data\").extract(value))" > user-data.backup
+> ```
 
-## Completion
-The script will now monitor for pending updates and schedule reboots at your configured time when updates are available.
+# Verify
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'systemctl list-timers cos-update-reboot.timer --no-pager'
+```
+
+Force one check without waiting for the schedule:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo systemctl start cos-update-reboot.service && journalctl -u cos-update-reboot.service --no-pager | tail -5'
+```
+
+```
+cos-update-reboot: CURRENT_OP=UPDATE_STATUS_IDLE NEW_VERSION=0.0.0
+cos-update-reboot: nothing staged, not rebooting
+```
+
+With nothing staged that is the expected result. A real end-to-end test needs a
+genuinely staged update, which cannot be forced.
+
+# Changing the reboot window
+
+The default is 06:00 in the host timezone. To change it, regenerate with a
+different time and reapply:
+
+```
+BWGC_REBOOT_TIME=03:00 ./install-cos-update-reboot.sh
+```
+
+# What this does not cover
+
+This applies updates **within your current milestone only**. Container-Optimized
+OS does not move a running instance between milestones, so a host on milestone
+109 stays on 109 no matter how reliably this timer runs, and once a milestone
+stops shipping builds the timer correctly finds nothing forever.
+
+Changing milestone is [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS).
+
+The two are complements. Install the timer regardless; it is what keeps you
+current between rebuilds.
+
+# The older script
+
+`utilities/reboot-on-update.sh` blocks on `update_engine_client
+--block_until_reboot_is_needed` and then calls `shutdown -r`. Instances
+configured through GCE `startup-script` metadata still run it at every boot.
+
+It works. It is worth replacing anyway:
+
+- It holds a blocking process for the life of the boot, so its state is
+  invisible unless you look for it in `ps`.
+- The reboot window is computed once at boot, so a machine up for a year
+  reboots against a stale calculation.
+- It cannot be tested without waiting for a real update.
+- `startup-script` and `user-data` are separate metadata keys, so a deployment
+  can end up with one configuring reboots and the other configuring mounts.
+
+`migrate-to-data-disk.sh` removes the `startup-script` key when it runs. To
+remove it by hand:
+
+```
+gcloud compute instances remove-metadata $INSTANCE --zone $ZONE --keys startup-script
+```
+
+# Removal
+
+Remove the `user-data` metadata key, or regenerate the cloud-config without the
+timer, then reboot. The host simply stops rebooting itself. No container or
+vault data is affected.

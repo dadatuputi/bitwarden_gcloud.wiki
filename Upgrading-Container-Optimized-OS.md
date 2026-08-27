@@ -10,6 +10,11 @@ A running Container-Optimized OS instance never moves to a newer milestone. Patc
 
 Work through the verification steps rather than assuming success, and delete nothing until the vault serves from the new instance.
 
+> **Just finished the migration?** You already have Parts 1 and 3 done — your
+> session variables are set and the scripts are downloaded. Skip to
+> [Part 2](#part-2--do-you-need-this) to confirm the milestone, then
+> [Part 4](#part-4--upgrade).
+
 ---
 
 # Part 1 — Set up your session

@@ -1,137 +1,324 @@
-Bitwarden installation optimized for Google Cloud's 'always free' e2-micro compute instance
+Bitwarden self-hosted on Google Cloud's Always Free `e2-micro` instance.
 
-> _Note: if you follow these instructions the end product is a self-hosted instance of Bitwarden running in the cloud and will be free **unless** you exceed the 1GB egress per month or have egress to China or Australia. I talk about best practices to help avoid China/AUS egress, but there's a chance you can get charges from that so please keep that in mind. Keep in mind that you can use a different server region corresponding to your own location.
+> The result is free **unless** you exceed 1 GB of egress per month, or send egress to China or Australia. Choosing a region near you is the main thing that avoids that.
 
-This is a quick-start guide. This project was originally discussed [here](https://bradford.la/2020/self-host-bitwarden-on-google-cloud).
+This was originally discussed [here](https://bradford.la/2020/self-host-bitwarden-on-google-cloud).
 
 ---
 
-# Step 0: Pre-requisites
+# Step 0. Prerequisites
 
-Before you start, ensure you have the following:
-
-- A Google Cloud account
+- A Google Cloud account with billing enabled — the Always Free tier still requires it
 - A domain name or DDNS account
   - Cloudflare is principally supported in this documentation
-  - Any ddclient-compatible dns provider is supported: see [DDNS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/DDNS)
+  - Any ddclient-compatible provider works: see [DDNS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/DDNS)
 
-> Note: If you are using a f1-micro instance (before August 2021), see [here](https://github.com/dadatuputi/bitwarden_gcloud/wiki/f1%E2%80%90micro-to-e2%E2%80%90micro-Migration) for instructions to migrate to e2-micro
+> Already running on an f1-micro from before August 2021? See [f1-micro to e2-micro Migration](https://github.com/dadatuputi/bitwarden_gcloud/wiki/f1%E2%80%90micro-to-e2%E2%80%90micro-Migration) first.
+
+---
+
+# Step 1. Open Cloud Shell and set your project
+
+Go to [shell.cloud.google.com](https://shell.cloud.google.com/).
+
+A fresh Cloud Shell has no project selected, and every `gcloud compute` command
+needs one:
+
+```
+gcloud projects list
+```
+
+```
+PROJECT_ID              NAME                 PROJECT_NUMBER
+my-vault-project        My Vault Project     123456789012
+```
+
+```
+gcloud config set project my-vault-project
+```
+
+Substitute your own `PROJECT_ID`.
 
 ---
 
-# Step 1: Set up Google Cloud for your region
+# Step 2. Choose your zone
 
-Google Cloud offers an '[always free](https://cloud.google.com/free/)' `e2-micro` tier of their Compute Engine with one virtual core and ~600 MB of RAM (about 150 MB free depending on which OS you installed). [Vaultwarden](https://github.com/dani-garcia/vaultwarden) runs well under these constraints; it's written in Rust and an ideal candidate for a micro instance. 
+The Always Free `e2-micro` exists only in `us-west1`, `us-central1` and
+`us-east1`. An instance anywhere else is billed.
 
-Go to [Google Compute Engine](https://cloud.google.com/compute) and open a Cloud Shell. You may also create the instance manually following [the constraints of the free tier](https://cloud.google.com/free/docs/gcp-free-tier). In the Cloud Shell enter the following command to build the properly spec'd machine depending on your region. The [Google Cloud Region Picker](https://cloud.withgoogle.com/region-picker/) should help you to find the server most adapt to your situation. The instructions below cover a good balance between access speed and cost in your area.
-
-## US and Americas
-(see Europe and Asia below)
-
-```bash
-$ gcloud compute instances create bitwarden \
-    --machine-type e2-micro \
-    --zone us-central1-a \
-    --image-project cos-cloud \
-    --image-family cos-stable \
-    --boot-disk-size=30GB \
-    --tags http-server,https-server \
-    --scopes compute-ro
+```
+export ZONE=us-central1-a
+export INSTANCE=bitwarden
 ```
 
-## Europe
+Pick whichever of the three is nearest you. The
+[Region Picker](https://cloud.withgoogle.com/region-picker/) helps, but the free
+tier constrains the choice to those three.
 
-```bash
-$ gcloud compute instances create bitwarden \
-    --machine-type e2-micro \
-    --zone europe-west3-a \
-    --image-project cos-cloud \
-    --image-family cos-stable \
-    --boot-disk-size=30GB \
-    --tags http-server,https-server \
-    --scopes compute-ro
-```
-
-## Asia
-
-```bash
-$ gcloud compute instances create bitwarden \
-    --machine-type e2-micro \
-    --zone asia-southeast1-a \
-    --image-project cos-cloud \
-    --image-family cos-stable \
-    --boot-disk-size=30GB \
-    --tags http-server,https-server \
-    --scopes compute-ro
-```
-
-You may change the zone to be closer to you or customize the name (`bitwarden`), but most of the other values should remain the same. 
-
-Next, create firewall rules to allow traffic to your VM. Bitwarden only serves encrypted traffic over HTTPS, but port 80 is needed for the Let's Encrypt challenges served by Caddy:
-```bash
-$ gcloud compute firewall-rules create bitwarden-http-ingress --action allow --target-tags http-server --rules tcp:80
-$ gcloud compute firewall-rules create bitwarden-https-ingress --action allow --target-tags https-server --rules tcp:443
-```
-
-# Step 2: Pull and Configure Project
+> Running outside the free regions is supported and works identically — you are
+> simply paying for the instance. Everything below is unchanged apart from the
+> zone.
 
 ---
-Enter a shell on the new instance and clone this repo:
 
-```bash
-$ git clone https://github.com/dadatuputi/bitwarden_gcloud.git
-$ cd bitwarden_gcloud
+# Step 3. Choose a milestone
+
+Container-Optimized OS ships in milestones. Pin to a **LTS** one: those get
+about two years of security support. The rolling `cos-stable` family does not
+pin anything, so an instance built from it lands on whatever milestone was
+current that day and has no support window of its own.
+
+```
+gcloud compute images list --project cos-cloud --format="value(family)" | grep -E '^cos-[0-9]+-lts$' | sort -u -t- -k2 -n
 ```
 
-Set up the docker-compose alias by using the included script:
-
-```bash
-$ sh utilities/install-alias.sh
-$ source ~/.bashrc
-$ docker-compose version
-Docker Compose version v2.23.0
+```
+cos-117-lts
+cos-121-lts
+cos-125-lts
+cos-129-lts
 ```
 
-## Configure Environmental Variables with `.env`
+Take the highest:
 
-Copy the provided `.env.template` to `.env` using the command `copy .env.template .env`. This file is self-documented and requires certain values such as a domain name, Cloudflare API tokens, email etc.
-
-If you visit the section [Email Providers](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Email-Providers) you can find some suggestions for free email smtp relays.
-
-## Required Configuration Options
-
-- [Configure DDNS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/DDNS)
-
-## Optional Configuration Options
-
-- [Configure Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup)
-- [Configure `fail2ban` (_optional_)](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Fail2ban)
-- [Configure Country-wide Blocking (_optional_)](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Countryblock)
-- [Configure Automatic Rebooting After Updates (_optional_)](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Automatic-Restarts)
-
-# Step 3: Start Services
-
-To start up for the first time, use `docker-compose`:
-
-```bash
-$ docker-compose up
+```
+export COS_FAMILY=$(gcloud compute images list --project cos-cloud --format="value(family)" | grep -E '^cos-[0-9]+-lts$' | sort -t- -k2 -n | tail -1)
+echo "$COS_FAMILY"
 ```
 
-You should see the caddy service attempt to use ACME to auto-negotiate a Let’s Encrypt SSL cert. After some time, it should complete its negotiation and issue you a certificate. 
+---
 
-Confirm that you can now use your browser to visit your personal Vaultwarden instance at wherever your `DOMAIN` env var is set. If you have issues, look at the log that `docker-compose` is logging to the console. 
+# Step 4. Prepare the disk layout
+
+The vault goes on its own persistent disk, separate from the OS. That is what
+makes future OS upgrades a disk reattach rather than a data migration — see
+[Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS).
+
+Container-Optimized OS mounts `/etc` on tmpfs, so a mount written to
+`/etc/fstab` or `/etc/systemd/system` disappears at the next reboot. The mount
+is declared in cloud-init instead, which reapplies on every boot.
+
+Download the helper and generate that configuration:
+
+```
+mkdir -p ~/bwgc && cd ~/bwgc
+for f in lib-bwgc-cloudinit.sh migrate-to-data-disk.sh upgrade-cos.sh; do curl -fsSLO "https://raw.githubusercontent.com/dadatuputi/bitwarden_gcloud/master/utilities/$f"; done
+chmod +x migrate-to-data-disk.sh upgrade-cos.sh
+./migrate-to-data-disk.sh --print-cloud-config > cloud-config.yaml
+```
+
+Check it:
+
+```
+head -12 cloud-config.yaml
+```
+
+```
+#cloud-config
+bootcmd:
+- fsck.ext4 -tvy /dev/disk/by-id/google-bwgc-data
+- mkdir -p /mnt/disks/bwgc
+- mount -t ext4 -o discard,defaults /dev/disk/by-id/google-bwgc-data /mnt/disks/bwgc
+```
+
+---
+
+# Step 5. Create the disk and the instance
+
+Create the data disk first, so it exists independently of any instance:
+
+```
+gcloud compute disks create bwgc-data --size 15GB --type pd-standard --zone $ZONE
+```
+
+Then the instance, attaching it:
+
+```
+gcloud compute instances create $INSTANCE --zone $ZONE --machine-type e2-micro --image-project cos-cloud --image-family $COS_FAMILY --boot-disk-size 10GB --boot-disk-type pd-standard --disk name=bwgc-data,device-name=bwgc-data,mode=rw,boot=no --metadata-from-file user-data=cloud-config.yaml --tags http-server,https-server --scopes compute-ro
+```
+
+What the less obvious flags do:
+
+| Flag | Why |
+|---|---|
+| `--boot-disk-size 10GB` | The minimum COS declares. A clean deployment uses about 1 GB of it. |
+| `--disk name=bwgc-data,...,boot=no` | Attaches the vault disk. Created separately, so deleting the instance never deletes it. |
+| `device-name=bwgc-data` | Fixes the `/dev/disk/by-id/google-bwgc-data` path the mount relies on. |
+| `--metadata-from-file user-data=` | cloud-init mounts the data disk on every boot. |
+| `--scopes compute-ro` | Lets the instance check whether its own milestone is still supported. |
+
+Boot and data together are 25 GB of the 30 GB free allowance, leaving 5 GB spare.
+
+Confirm both exist:
+
+```
+gcloud compute instances list
+gcloud compute disks list
+```
+
+---
+
+# Step 6. Create firewall rules
+
+Vaultwarden serves only over HTTPS, but port 80 is needed for Let's Encrypt
+challenges:
+
+```
+gcloud compute firewall-rules create bitwarden-http-ingress --action allow --target-tags http-server --rules tcp:80
+gcloud compute firewall-rules create bitwarden-https-ingress --action allow --target-tags https-server --rules tcp:443
+```
+
+---
+
+# Step 7. Format the data disk
+
+Connect to the instance:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE
+```
+
+The disk is attached but blank. Format it once:
+
+```
+sudo mkfs.ext4 -m 0 -F -E lazy_itable_init=0,lazy_journal_init=0,discard /dev/disk/by-id/google-bwgc-data
+sudo mkdir -p /mnt/disks/bwgc
+sudo mount -t ext4 -o discard,defaults /dev/disk/by-id/google-bwgc-data /mnt/disks/bwgc
+sudo chown -R $(id -u):$(id -g) /mnt/disks/bwgc
+```
+
+Confirm:
+
+```
+df -h /mnt/disks/bwgc
+```
+
+```
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sdb         15G   24K   15G   1% /mnt/disks/bwgc
+```
+
+From here on cloud-init mounts it automatically at every boot; this format is
+the only manual step.
+
+---
+
+# Step 8. Install the project onto the data disk
+
+```
+cd /mnt/disks/bwgc
+git clone https://github.com/dadatuputi/bitwarden_gcloud.git
+cd bitwarden_gcloud
+```
+
+Set up the `docker-compose` alias:
+
+```
+sh utilities/install-alias.sh
+source ~/.bashrc
+docker-compose version
+```
+
+```
+Docker Compose version v2.36.1
+```
+
+---
+
+# Step 9. Configure
+
+```
+cp .env.template .env
+nano .env
+```
+
+The file is self-documenting. It needs a domain name, DDNS credentials, and an
+email relay at minimum.
+
+- [Configure DDNS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/DDNS) — required
+- [Email Providers](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Email-Providers) — free SMTP relays
+
+Restrict it, since it holds the admin token and backup encryption key:
+
+```
+chmod 600 .env
+```
+
+---
+
+# Step 10. Start
+
+```
+docker-compose up -d
+```
+
+Watch Caddy negotiate a Let's Encrypt certificate:
+
+```
+docker-compose logs -f proxy
+```
+
+Then visit your `DOMAIN` in a browser. If something is wrong, the logs are the
+place to look.
+
+---
+
+# Step 11. Turn on the things that tell you when something breaks
+
+Two failures in this stack are silent by default: a backup that stops running,
+and an OS milestone that leaves support. Both are checked weekly and e-mailed to
+you, using the SMTP settings already in `.env`.
+
+- [Configure Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup) — set `BACKUP_SCHEDULE` and `BACKUP_EMAIL_NOTIFY=true`, and the same job reports when a backup has not run or the milestone is withdrawn
+
+Install the OS update timer, which reboots into staged updates within your
+milestone:
+
+```
+./utilities/install-cos-update-reboot.sh
+```
+
+That prints a cloud-config and the command to apply it. See
+[Automatic Restarts](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Automatic-Restarts).
+
+---
+
+# Optional configuration
+
+- [Fail2ban](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Fail2ban)
+- [Country-wide blocking](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Countryblock)
 
 ---
 
 # Troubleshooting
 
-If you run into issues, such as containers not starting, the following commands will be helpful:
+```
+docker ps
+```
 
-- `docker ps` - this will show what containers are running, or if one of them has failed
-- `docker-compose logs <container name>` - this will show the recent logs for the container name (or all containers if you omit the name) and is very useful in troubleshooting
+Shows what is running, or which container has failed.
+
+```
+docker-compose logs <container name>
+```
+
+Recent logs for one container, or all of them if you omit the name.
+
+If the vault will not start after a reboot, check the data disk mounted:
+
+```
+df -h /mnt/disks/bwgc
+```
+
+An empty or missing mount means cloud-init did not run. Confirm the metadata is
+still attached:
+
+```
+gcloud compute instances describe $INSTANCE --zone $ZONE --format="value(metadata.items.filter(\"key:user-data\").extract(value))" | head -5
+```
 
 ---
 
 # Notes
-For a pure Cloudflare approach, see [this issue](https://github.com/dadatuputi/bitwarden_gcloud/issues/5).
 
+For a pure Cloudflare approach, see [this issue](https://github.com/dadatuputi/bitwarden_gcloud/issues/5).
