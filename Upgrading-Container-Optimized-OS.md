@@ -21,7 +21,36 @@ Work through the verification steps rather than assuming success, and delete not
 
 Go to [shell.cloud.google.com](https://shell.cloud.google.com/) and wait for the prompt.
 
-## Step 2. Set your instance name and zone
+## Step 2. Set your project
+
+A fresh Cloud Shell has no project selected, and every `gcloud compute` command
+needs one. List what you have access to:
+
+```
+gcloud projects list
+```
+
+```
+PROJECT_ID              NAME                 PROJECT_NUMBER
+my-vault-project        My Vault Project     123456789012
+```
+
+Set it, substituting your own `PROJECT_ID`:
+
+```
+gcloud config set project my-vault-project
+```
+
+Confirm:
+
+```
+gcloud config get-value project
+```
+
+Without this, the next command fails with
+`The required property [project] is not currently set`.
+
+## Step 3. Set your instance name and zone
 
 Find them:
 
@@ -45,7 +74,7 @@ export ZONE=us-central1-a
 
 Replace the two values with what the previous command showed.
 
-## Step 3. Record your backup encryption key
+## Step 4. Record your backup encryption key
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep BACKUP_ENCRYPTION_KEY ~/bitwarden_gcloud/.env'
@@ -55,7 +84,7 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep BACKUP_ENCRYPTION_KEY 
 
 The scripts take a backup and download it into your Cloud Shell session. That archive is encrypted with this key, and the `.env` holding the key is *inside* the archive. Without it recorded separately, the backup cannot be opened.
 
-## Step 4. Get the scripts
+## Step 5. Get the scripts
 
 ```
 git clone https://github.com/dadatuputi/bitwarden_gcloud.git
@@ -66,7 +95,7 @@ cd bitwarden_gcloud
 
 # Part 2 — Check whether you need to upgrade
 
-## Step 5. Find your milestone
+## Step 6. Find your milestone
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep -E "VERSION|BUILD_ID" /etc/os-release'
@@ -82,7 +111,7 @@ BUILD_ID=17800.570.50
 
 Note the `VERSION` number.
 
-## Step 6. Check whether that milestone is still supported
+## Step 7. Check whether that milestone is still supported
 
 Substitute your number for `109`:
 
@@ -101,7 +130,7 @@ That error is the answer: this milestone receives no further security patches, a
 
 If it is **still supported** you get an image name instead, and upgrading is optional.
 
-## Step 7. See which milestones are available
+## Step 8. See which milestones are available
 
 ```
 for m in 117 121 125 129 133 137 141; do printf '%-14s ' "cos-$m-lts"; gcloud compute images describe-from-family "cos-$m-lts" --project cos-cloud --format='value(name)' 2>/dev/null || echo 'not published'; done
@@ -117,13 +146,13 @@ The highest one that returns a name is where you are going. The scripts pick it 
 
 Run this once. Every future upgrade is Part 4 alone.
 
-## Step 8. Start the migration
+## Step 9. Start the migration
 
 ```
 ./utilities/migrate-to-data-disk.sh --instance $INSTANCE --zone $ZONE
 ```
 
-## Step 9. Read the sizing decision
+## Step 10. Read the sizing decision
 
 The script measures your vault and picks a disk size:
 
@@ -143,7 +172,7 @@ allowance, with nothing spare.
 
 If nothing fits inside the free tier, it stops and tells you how to override.
 
-## Step 10. Confirm the plan
+## Step 11. Confirm the plan
 
 ```
 === Plan
@@ -157,13 +186,13 @@ Proceed? [y/N]
 
 Type `y`.
 
-## Step 11. Wait through the steps
+## Step 12. Wait through the steps
 
 The script reclaims disk space, backs up and verifies the archive, creates and formats the disk, copies the deployment across, and writes the layout into instance metadata.
 
 That last part matters: COS mounts `/etc` on tmpfs, so a `.mount` unit written to `/etc/systemd/system` disappears at the next reboot. The layout goes into cloud-init instead, which reapplies on every boot.
 
-## Step 12. Approve the reboot
+## Step 13. Approve the reboot
 
 ```
 Reboot bitwarden now to prove the mount survives? [y/N]
@@ -173,7 +202,7 @@ Type `y`. **This is deliberate.** A mount that does not come back after a reboot
 
 The instance takes a couple of minutes to return. The script waits, then prints the mount and the running containers.
 
-## Step 13. Confirm the vault works
+## Step 14. Confirm the vault works
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'df -h /mnt/disks/bwgc && docker ps --format "{{.Names}}\t{{.Status}}"'
@@ -181,7 +210,7 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'df -h /mnt/disks/bwgc && do
 
 Then open your vault in a browser and log in. Check that your entries and attachments are there.
 
-## Step 14. Remove the old copy
+## Step 15. Remove the old copy
 
 Only after that login succeeds:
 
@@ -193,13 +222,13 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'rm -rf ~/bitwarden_gcloud'
 
 # Part 4 — Upgrade the milestone
 
-## Step 15. Start the upgrade
+## Step 16. Start the upgrade
 
 ```
 ./utilities/upgrade-cos.sh --instance $INSTANCE --zone $ZONE
 ```
 
-## Step 16. Confirm the plan
+## Step 17. Confirm the plan
 
 ```
 === Resolving the target milestone
@@ -215,16 +244,16 @@ Proceed? [y/N]
 
 Type `y`.
 
-## Step 17. Note where your backup landed
+## Step 18. Note where your backup landed
 
 ```
 backup pulled to /home/you/bitwarden_gcloud/bwgc-backups/bw_backup_....aes256
 KEEP THIS until the new instance is confirmed working from a real client.
 ```
 
-This is your rollback. It is encrypted with the key from Step 3.
+This is your rollback. It is encrypted with the key from Step 4.
 
-## Step 18. Let it run
+## Step 19. Let it run
 
 The script stops the stack, detaches the data disk, **deletes the old instance**, then creates the replacement with the disk attached from first boot.
 
@@ -232,7 +261,7 @@ Deleting first is deliberate: it keeps only one boot disk and one instance in ex
 
 There is no DNS step. The `ddns` container repoints your record when the stack starts.
 
-## Step 19. Confirm the new instance
+## Step 20. Confirm the new instance
 
 The new instance has a new name. Point your variable at it:
 
@@ -246,7 +275,7 @@ Use whatever milestone number the script reported.
 
 # Part 5 — Verify
 
-## Step 20. Check the instance
+## Step 21. Check the instance
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep -E "VERSION|BUILD_ID" /etc/os-release; docker --version; df -h /mnt/disks/bwgc; lsblk -o NAME,SIZE,TYPE | head -4'
@@ -254,7 +283,7 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep -E "VERSION|BUILD_ID" 
 
 You want the new milestone, a newer Docker, and the data disk mounted.
 
-## Step 21. Check the containers
+## Step 22. Check the containers
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker ps -a --format "{{.Names}}\t{{.Status}}"'
@@ -262,7 +291,7 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker ps -a --format "{{.N
 
 Every service `Up`, and `bitwarden` showing `healthy`.
 
-## Step 22. Check fail2ban
+## Step 23. Check fail2ban
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker exec fail2ban fail2ban-client status'
@@ -270,13 +299,13 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker exec fail2ban fail2b
 
 Jails should be listed. A count of `0` means fail2ban started but is protecting nothing.
 
-## Step 23. Check backups work on the new host
+## Step 24. Check backups work on the new host
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker exec backup ash /backup.sh local,rclone'
 ```
 
-## Step 24. Check the vault from outside
+## Step 25. Check the vault from outside
 
 Substitute your domain:
 
@@ -298,11 +327,11 @@ curl -sI https://YOUR_DOMAIN/admin | grep -i x-frame-options
 x-frame-options: DENY
 ```
 
-## Step 25. Log in from a real client
+## Step 26. Log in from a real client
 
 **Do this before deleting anything.** A vault returning `200` is not the same as a vault with your data in it. Check entries and attachments.
 
-## Step 26. Look for anything still billing
+## Step 27. Look for anything still billing
 
 ```
 gcloud compute disks list --filter='-users:*'
@@ -322,7 +351,7 @@ The data disk is never rewritten by the upgrade, so it carries your vault either
 ./utilities/upgrade-cos.sh --instance $INSTANCE --zone $ZONE --image-family cos-125-lts
 ```
 
-**If the data disk itself is lost**, restore from the archive downloaded in Step 17. On a fresh deployment, write a minimal `.env` containing only the key from Step 3 — the real `.env` comes back from inside the archive:
+**If the data disk itself is lost**, restore from the archive downloaded in Step 18. On a fresh deployment, write a minimal `.env` containing only the key from Step 4 — the real `.env` comes back from inside the archive:
 
 ```
 echo 'BACKUP_ENCRYPTION_KEY=paste-your-key-here' > .env
@@ -407,7 +436,7 @@ The two are complements. Keep the timer; use these scripts to change milestone.
 
 - Assumes one instance, no external load balancer, and DNS handled by the `ddns` container. If you point DNS by hand, update it after the stack starts.
 - SSH host keys change with the instance; your client will warn on first connection.
-- `diskSizeGb` states what an image requires, not what its partitions consume. On a 30 GB disk COS uses 4.15 GB for OS partitions. Step 20 prints the split on the new instance.
+- `diskSizeGb` states what an image requires, not what its partitions consume. On a 30 GB disk COS uses 4.15 GB for OS partitions. Step 21 prints the split on the new instance.
 
 ## See also
 
