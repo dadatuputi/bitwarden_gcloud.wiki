@@ -129,6 +129,10 @@ What the less obvious flags do:
 | `--metadata-from-file user-data=` | cloud-init mounts the data disk on every boot. |
 | `--scopes compute-ro` | Lets the instance check whether its own milestone is still supported. |
 
+The `user-data` document does more than mount the disk: it also rebinds the
+containers once the mount exists and installs the daily update-reboot timer.
+See [Instance Metadata](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Instance-Metadata) for what it contains and why.
+
 Boot and data together are 25 GB of the 30 GB free allowance, leaving 5 GB spare.
 
 Confirm both exist:
@@ -296,7 +300,7 @@ An empty or missing mount means cloud-init did not run. Confirm the metadata is
 still attached:
 
 ```
-gcloud compute instances describe $INSTANCE --zone $ZONE --format="value(metadata.items.filter(\"key:user-data\").extract(value))" | head -5
+gcloud compute instances describe $INSTANCE --zone $ZONE --format='value(metadata.items.user-data)' | head -5
 ```
 
 ---

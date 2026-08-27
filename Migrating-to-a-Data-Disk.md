@@ -63,7 +63,7 @@ Type `y`.
 
 ## Step 4. Wait through the steps
 
-The script reclaims disk space, backs up and verifies the archive, creates and formats the disk, copies the deployment across, and writes the layout into instance metadata.
+The script reclaims disk space, backs up and verifies the archive, creates and formats the disk, copies the deployment across, and writes the layout into instance metadata. See [Instance Metadata](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Instance-Metadata) for what that metadata contains and why the instance needs it.
 
 Reclaiming covers three things that accumulate quietly: unused images, the Docker build cache, and the vault log. `vaultwarden` has no log rotation, so on an older deployment that file is often the largest single item. One host gave back 756 MB of build cache and 596 MB of log:
 

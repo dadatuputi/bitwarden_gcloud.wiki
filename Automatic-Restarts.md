@@ -10,13 +10,9 @@ cd ~/bwgc
 ```
 
 This prints a cloud-config and the `gcloud` command to apply it. It installs
-nothing itself, and that is deliberate: Container-Optimized OS mounts `/etc` on
-tmpfs, so a unit written to `/etc/systemd/system` works until the first reboot
-and then disappears. An update-and-reboot timer that does not survive a reboot
-is worse than none, because it looks installed.
-
-cloud-init reapplies on every boot, which is the mechanism Google documents for
-this.
+nothing onto the instance itself: the timer is declared in instance metadata so
+that it survives a reboot, which a unit written to `/etc/systemd/system` does
+not. See [Instance Metadata](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Instance-Metadata) for what that document contains and why.
 
 Apply what it printed:
 
@@ -33,7 +29,7 @@ gcloud compute instances reset $INSTANCE --zone $ZONE
 > hand-edited it:
 >
 > ```
-> gcloud compute instances describe $INSTANCE --zone $ZONE --format="value(metadata.items.filter(\"key:user-data\").extract(value))" > user-data.backup
+> gcloud compute instances describe $INSTANCE --zone $ZONE --format='value(metadata.items.user-data)' > user-data.backup
 > ```
 
 # Verify
