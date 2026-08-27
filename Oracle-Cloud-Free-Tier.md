@@ -105,7 +105,7 @@ You have a few options when it comes to creating the compute instance. The ARM c
     - Change `displayName` if desired. 
     - Update `subnetId` and `imageId` from your steps earlier
     - Update `sshAuthorizedKeysFile` to the name of your public key
-    - You're welcome to play around with other parameters as [outlined in the docs](https://docs.oracle.com/en-us/iaas/tools/oci-cli/3.51.5/oci_cli_docs/cmdref/compute/instance/launch.html) - the json template is [here](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Oracle-%60oci-compute-instance-launch%60-json-template)
+    - You're welcome to play around with other parameters as [outlined in the docs](https://docs.oracle.com/en-us/iaas/tools/oci-cli/3.51.5/oci_cli_docs/cmdref/compute/instance/launch.html) - the json template is [here](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Oracle-launch.json-Template)
 
     ```json
     {
