@@ -172,7 +172,17 @@ The script stops the stack, detaches the data disk, **deletes the old instance**
 
 Deleting first is deliberate: it keeps only one boot disk and one instance in existence, so neither the disk allowance nor the instance-hours allowance is drawn down twice. Your data is on the detached disk and in the backup you just downloaded.
 
-There is no DNS step. The `ddns` container repoints your record when the stack starts.
+Deleting an instance releases its external IP unless that address is reserved,
+and a released address returns to Google's pool for someone else to receive. The
+script therefore reserves the address before deleting, so the replacement comes
+up on the same IP and your DNS record stays correct. It reports the address it
+reserved.
+
+`--no-reserve-ip` skips that. The replacement then gets a different address, and
+any DNS record pointing at the old one is stale until you change it. The `ddns`
+container repoints the record on its own only if you configured it with a
+provider and credentials; an unconfigured `ddns` logs `no hosts to update` and
+does nothing.
 
 ## Step 8. Confirm the new instance
 
@@ -343,6 +353,7 @@ upgrade-cos.sh
   --boot-size SIZE      default 10GB, raised to the image minimum if higher
   --overlap             keep the old instance until the new one verifies
   --keep-old            never delete the old instance
+  --no-reserve-ip       let the external IP change instead of reserving it
   --yes                 skip prompts
 ```
 
@@ -358,7 +369,7 @@ The two are complements. Keep the timer; use these scripts to change milestone.
 
 ## Limits
 
-- Assumes one instance, no external load balancer, and DNS handled by the `ddns` container. If you point DNS by hand, update it after the stack starts.
+- Assumes one instance and no external load balancer. The external IP is preserved by reservation, so DNS pointed at it by hand keeps working. Confirm the address after the upgrade if you passed `--no-reserve-ip`.
 - SSH host keys change with the instance; your client will warn on first connection.
 - `diskSizeGb` states what an image requires, not what its partitions consume. On a 30 GB disk COS uses 4.15 GB for OS partitions. Step 9 prints the split on the new instance.
 
