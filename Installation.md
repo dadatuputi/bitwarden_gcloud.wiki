@@ -19,25 +19,9 @@ This was originally discussed [here](https://bradford.la/2020/self-host-bitwarde
 
 # Step 1. Open Cloud Shell and set your project
 
-Go to [shell.cloud.google.com](https://shell.cloud.google.com/).
+Follow Steps 1 and 2 of [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup): open Cloud Shell and select your project.
 
-A fresh Cloud Shell has no project selected, and every `gcloud compute` command
-needs one:
-
-```
-gcloud projects list
-```
-
-```
-PROJECT_ID              NAME                 PROJECT_NUMBER
-my-vault-project        My Vault Project     123456789012
-```
-
-```
-gcloud config set project my-vault-project
-```
-
-Substitute your own `PROJECT_ID`.
+Stop there and come back — the remaining steps on that page point at an existing instance, and you do not have one yet.
 
 ---
 
@@ -98,12 +82,10 @@ Container-Optimized OS mounts `/etc` on tmpfs, so a mount written to
 `/etc/fstab` or `/etc/systemd/system` disappears at the next reboot. The mount
 is declared in cloud-init instead, which reapplies on every boot.
 
-Download the helper and generate that configuration:
+Download the scripts — [Cloud Shell Setup, Step 5](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup#step-5-download-the-scripts) — then generate the configuration:
 
 ```
-mkdir -p ~/bwgc && cd ~/bwgc
-for f in lib-bwgc-cloudinit.sh migrate-to-data-disk.sh upgrade-cos.sh; do curl -fsSLO "https://raw.githubusercontent.com/dadatuputi/bitwarden_gcloud/master/utilities/$f"; done
-chmod +x migrate-to-data-disk.sh upgrade-cos.sh
+cd ~/bwgc
 ./migrate-to-data-disk.sh --print-cloud-config > cloud-config.yaml
 ```
 

@@ -6,119 +6,28 @@ Everything runs in [Cloud Shell](https://shell.cloud.google.com/), which has `gc
 
 ---
 
-# Part 1 — Set up your session
+# Before you start
 
-## Step 1. Open Cloud Shell
+Work through [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup) first. It opens Cloud Shell, sets your project, exports `INSTANCE` and `ZONE`, records your backup encryption key, and downloads the scripts.
 
-Go to [shell.cloud.google.com](https://shell.cloud.google.com/) and wait for the prompt.
-
-## Step 2. Set your project
-
-A fresh Cloud Shell has no project selected, and every `gcloud compute` command
-needs one. List what you have access to:
-
-```
-gcloud projects list
-```
-
-```
-PROJECT_ID              NAME                 PROJECT_NUMBER
-my-vault-project        My Vault Project     123456789012
-```
-
-Set it, substituting your own `PROJECT_ID`:
-
-```
-gcloud config set project my-vault-project
-```
-
-Confirm:
-
-```
-gcloud config get-value project
-```
-
-Without this, the next command fails with
-`The required property [project] is not currently set`.
-
-## Step 3. Set your instance name and zone
-
-Find them:
-
-```
-gcloud compute instances list
-```
-
-You will see something like:
-
-```
-NAME       ZONE           MACHINE_TYPE  STATUS
-bitwarden  us-central1-a  e2-micro      RUNNING
-```
-
-Set these once. Every later command uses them, so nothing below needs editing:
+Everything below assumes those are done. If your Cloud Shell has timed out since, re-export the two variables:
 
 ```
 export INSTANCE=bitwarden
 export ZONE=us-central1-a
 ```
 
-Replace the two values with what the previous command showed.
-
 ---
 
-# Part 2 — Prepare
+# Move the vault
 
-## Step 4. Record your backup encryption key
-
-```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep BACKUP_ENCRYPTION_KEY ~/bitwarden_gcloud/.env'
-```
-
-**Copy the value somewhere outside this instance — a password manager entry, not a note on the box.**
-
-The scripts take a backup and download it into your Cloud Shell session. That archive is encrypted with this key, and the `.env` holding the key is *inside* the archive. Without it recorded separately, the backup cannot be opened.
-
-## Step 5. Download the scripts
-
-Three files: the two scripts and the shared library they both source. They must
-sit in the same directory.
-
-```
-mkdir -p ~/bwgc && cd ~/bwgc
-for f in lib-bwgc-cloudinit.sh migrate-to-data-disk.sh upgrade-cos.sh; do curl -fsSLO "https://raw.githubusercontent.com/dadatuputi/bitwarden_gcloud/master/utilities/$f"; done
-chmod +x migrate-to-data-disk.sh upgrade-cos.sh
-```
-
-Check you have all three:
-
-```
-ls -l ~/bwgc
-```
-
-```
--rw-r--r-- 1 you you  2837 lib-bwgc-cloudinit.sh
--rwxr-xr-x 1 you you 10114 migrate-to-data-disk.sh
--rwxr-xr-x 1 you you 12863 upgrade-cos.sh
-```
-
-These delete instances and create disks. Read them before running them:
-
-```
-less migrate-to-data-disk.sh
-```
-
----
-
-# Part 3 — Move the vault
-
-## Step 6. Start the migration
+## Step 1. Start the migration
 
 ```
 ./migrate-to-data-disk.sh --instance $INSTANCE --zone $ZONE
 ```
 
-## Step 7. Read the sizing decision
+## Step 2. Read the sizing decision
 
 The script measures your vault and picks a disk size:
 
@@ -138,7 +47,7 @@ allowance, with nothing spare.
 
 If nothing fits inside the free tier, it stops and tells you how to override.
 
-## Step 8. Confirm the plan
+## Step 3. Confirm the plan
 
 ```
 === Plan
@@ -152,13 +61,13 @@ Proceed? [y/N]
 
 Type `y`.
 
-## Step 9. Wait through the steps
+## Step 4. Wait through the steps
 
 The script reclaims disk space, backs up and verifies the archive, creates and formats the disk, copies the deployment across, and writes the layout into instance metadata.
 
 That last part matters: COS mounts `/etc` on tmpfs, so a `.mount` unit written to `/etc/systemd/system` disappears at the next reboot. The layout goes into cloud-init instead, which reapplies on every boot.
 
-## Step 10. Approve the reboot
+## Step 5. Approve the reboot
 
 ```
 Reboot bitwarden now to prove the mount survives? [y/N]
@@ -168,7 +77,7 @@ Type `y`. **This is deliberate.** A mount that does not come back after a reboot
 
 The instance takes a couple of minutes to return. The script waits, then prints the mount and the running containers.
 
-## Step 11. Confirm the vault works
+## Step 6. Confirm the vault works
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'df -h /mnt/disks/bwgc && docker ps --format "{{.Names}}\t{{.Status}}"'
@@ -176,7 +85,7 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'df -h /mnt/disks/bwgc && do
 
 Then open your vault in a browser and log in. Check that your entries and attachments are there.
 
-## Step 12. Remove the old copy
+## Step 7. Remove the old copy
 
 Only after that login succeeds:
 
@@ -190,7 +99,9 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'rm -rf ~/bitwarden_gcloud'
 
 Your vault now lives on `bwgc-data`, and the deployment runs from `/mnt/disks/bwgc/bitwarden_gcloud`.
 
-From here on, changing COS milestone is [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS) — one script, no data migration.
+**Next:** [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS). Your Cloud Shell session is already set up, so start at Part 1 there.
+
+From now on, changing milestone is one script and no data migration.
 
 ---
 
@@ -241,3 +152,4 @@ migrate-to-data-disk.sh
 - [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS)
 - [Installation](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation)
 - [Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup)
+

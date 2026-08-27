@@ -1,0 +1,128 @@
+Every maintenance task in this wiki runs from Google Cloud Shell — it has `gcloud` installed and authenticated, and Container-Optimized OS does not ship `gcloud`, so none of these can run on the instance itself.
+
+This page is the setup those tasks share. Work through it once per session, then go back to whichever page sent you here.
+
+| Task | Needs |
+|---|---|
+| [Installation](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation) | Steps 1–2 and 5 |
+| [Migrating to a Data Disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk) | All of it |
+| [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS) | All of it |
+| [Automatic Restarts](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Automatic-Restarts) | Steps 1–3 and 5 |
+
+---
+
+# Step 1. Open Cloud Shell
+
+Go to [shell.cloud.google.com](https://shell.cloud.google.com/) and wait for the prompt.
+
+Cloud Shell's home directory persists between sessions, so anything you download here is still around next time.
+
+---
+
+# Step 2. Set your project
+
+A fresh Cloud Shell has no project selected, and every `gcloud compute` command needs one:
+
+```
+gcloud projects list
+```
+
+```
+PROJECT_ID              NAME                 PROJECT_NUMBER
+my-vault-project        My Vault Project     123456789012
+```
+
+Set it, substituting your own `PROJECT_ID`:
+
+```
+gcloud config set project my-vault-project
+```
+
+Confirm:
+
+```
+gcloud config get-value project
+```
+
+Without this, the next command fails with `The required property [project] is not currently set`.
+
+> **Installing for the first time?** Stop here and go back to
+> [Installation](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation) — you have no instance yet.
+
+---
+
+# Step 3. Point at your instance
+
+```
+gcloud compute instances list
+```
+
+```
+NAME       ZONE           MACHINE_TYPE  STATUS
+bitwarden  us-central1-a  e2-micro      RUNNING
+```
+
+Set these once. Every command on the maintenance pages uses them, so nothing there needs editing:
+
+```
+export INSTANCE=bitwarden
+export ZONE=us-central1-a
+```
+
+Replace the two values with what the previous command showed.
+
+---
+
+# Step 4. Record your backup encryption key
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep BACKUP_ENCRYPTION_KEY $(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)/.env'
+```
+
+**Copy the value somewhere outside this instance — a password manager entry, not a note on the box.**
+
+The maintenance scripts take a backup and download it into this Cloud Shell session. That archive is encrypted with this key, and the `.env` holding the key is *inside* the archive. Without it recorded separately, the backup cannot be opened.
+
+The command looks in both possible locations, because the deployment moves from your home directory to the data disk during migration.
+
+---
+
+# Step 5. Download the scripts
+
+Three files: the two scripts and the shared library they both source. They must sit in the same directory.
+
+```
+mkdir -p ~/bwgc && cd ~/bwgc
+for f in lib-bwgc-cloudinit.sh migrate-to-data-disk.sh upgrade-cos.sh; do curl -fsSLO "https://raw.githubusercontent.com/dadatuputi/bitwarden_gcloud/master/utilities/$f"; done
+chmod +x migrate-to-data-disk.sh upgrade-cos.sh
+```
+
+Check you have all three:
+
+```
+ls -l ~/bwgc
+```
+
+```
+-rw-r--r-- 1 you you  2837 lib-bwgc-cloudinit.sh
+-rwxr-xr-x 1 you you 10114 migrate-to-data-disk.sh
+-rwxr-xr-x 1 you you 12863 upgrade-cos.sh
+```
+
+These delete instances and create disks. Read them before running them:
+
+```
+less migrate-to-data-disk.sh
+```
+
+---
+
+# Done
+
+Go back to the page that sent you here:
+
+- [Migrating to a Data Disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk)
+- [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS)
+- [Automatic Restarts](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Automatic-Restarts)
+
+Your session variables (`INSTANCE`, `ZONE`) last as long as this Cloud Shell tab. If it times out, re-run Step 3.
