@@ -166,7 +166,21 @@ KEEP THIS until the new instance is confirmed working from a real client.
 
 This is your rollback. It is encrypted with the key you recorded in [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup).
 
-## Step 7. Let it run
+## Step 7. Stay at the keyboard
+
+The script asks **two** questions, not one, and the second comes after your vault
+is already offline.
+
+| Prompt | When | What it means |
+|---|---|---|
+| `Proceed?` | immediately | The plan from Step 5. Already answered. |
+| `Delete ... now, before the replacement exists?` | after the stack is stopped and the data disk detached | Destroys the old instance so only one boot disk exists at a time. Your data is on the detached disk and in the backup from Step 6. |
+
+Both read `[y/N]` and default to no, so both need a typed `y`. Between them the
+vault is down and the script waits indefinitely, so do not walk away here.
+
+Then it runs:
+
 
 The script stops the stack, detaches the data disk, **deletes the old instance**, then creates the replacement with the disk attached from first boot.
 
@@ -278,12 +292,17 @@ reserves your external IP in Step 7 so the replacement keeps it, and that
 reservation outlives the instance. Delete what you do not need:
 
 ```
-gcloud compute addresses delete ${INSTANCE}-ip --region ${ZONE%-*}
+gcloud compute addresses delete NAME-FROM-THE-LISTING-ABOVE --region ${ZONE%-*}
 ```
 
-The script names the reservation after the instance it upgraded, and `${ZONE%-*}`
-is the zone without its trailing letter — `us-central1-a` becomes `us-central1`.
-Check the name against the listing above before deleting.
+Take the name from the listing above rather than constructing it. The script
+names the reservation after the instance it *upgraded*, not the replacement, so
+after Step 8 redefined `INSTANCE` it no longer matches: upgrading `bitwarden`
+leaves `bitwarden-ip`, not `bitwarden-129-ip`. `${ZONE%-*}` is the zone without
+its trailing letter — `us-central1-a` becomes `us-central1`.
+
+On a successful upgrade both listings are usually empty, because the address is
+still attached to the new instance. Nothing to do is the normal outcome.
 
 ---
 
@@ -307,15 +326,30 @@ Run these in an interactive session (`gcloud compute ssh $INSTANCE --zone $ZONE`
 not as `--command` one-liners: `docker-compose` is a shell function, and a
 non-interactive shell does not load it.
 
+First send the archive up from Cloud Shell, where Step 6 downloaded it. It is
+not on the instance:
+
 ```
+gcloud compute scp ~/bwgc/bwgc-backups/bw_backup_*.aes256 $INSTANCE:~/ --zone $ZONE
+```
+
+Then, in an interactive session on the instance, get a deployment to restore
+into and put the archive where the backup container looks:
+
+```
+git clone https://github.com/dadatuputi/bitwarden_gcloud.git ~/bitwarden_gcloud
+cd ~/bitwarden_gcloud
 echo 'BACKUP_ENCRYPTION_KEY=paste-your-key-here' > .env
 mkdir -p bitwarden/backups
-cp ~/bwgc-backups/bw_backup_*.aes256 bitwarden/backups/
+mv ~/bw_backup_*.aes256 bitwarden/backups/
 docker-compose up -d backup
 docker-compose stop bitwarden
 docker exec -it backup backup restore /data/backups/bw_backup_YYYY-MM-DD-HHMMSS.tar.gz.aes256
 docker-compose up -d
 ```
+
+The real `.env` comes back from inside the archive, so the one written here only
+needs the key.
 
 ---
 

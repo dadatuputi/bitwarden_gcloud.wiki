@@ -69,6 +69,20 @@ Type `y`.
 This comes *after* you approved the plan, not before: the script takes its
 backup first, then measures the vault and picks a disk size.
 
+On a deployment built from the old instructions — a 30 GB boot disk — the
+warning and its prompt come first, and the summary line lands after you have
+answered:
+
+```
+NOTE: this instance has a 30 GB boot disk, so a 15 GB data disk
+puts you at 45 GB against a 30 GB free allowance.
+...
+Continue with a 15 GB data disk? [y/N] y
+Vault is 1 GB; data disk will be 15GB (boot 30 GB, free tier 30 GB).
+```
+
+On a 10 GB boot disk there is no warning and you see only the summary:
+
 ```
 Vault is 1 GB; data disk will be 15GB (boot 10 GB, free tier 30 GB).
 ```
@@ -150,7 +164,7 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo rm -rf ~/bitwarden_gcl
 
 # Done
 
-Your vault now lives on `bwgc-data`, and the deployment runs from `/mnt/disks/bwgc/bitwarden_gcloud`.
+Your vault now lives on its own disk, and the deployment runs from `/mnt/disks/bwgc/bitwarden_gcloud`. The plan the script printed names the disk it used.
 
 **Next:** [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS). Your Cloud Shell session is already set up, so start at Part 1 there.
 
