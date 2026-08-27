@@ -4,8 +4,10 @@ This page walks through it. Two scripts do the work:
 
 | Script | When |
 |---|---|
-| `utilities/migrate-to-data-disk.sh` | Once, ever. Moves the vault onto its own disk. |
-| `utilities/upgrade-cos.sh` | Every upgrade after that. |
+| `migrate-to-data-disk.sh` | Once, ever. Moves the vault onto its own disk. |
+| `upgrade-cos.sh` | Every upgrade after that. |
+
+Both live in `utilities/` in the repository; Step 5 downloads them.
 
 Once the vault is on its own disk, upgrading never touches your data — the disk detaches from the old instance and attaches to the new one.
 
@@ -84,11 +86,33 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep BACKUP_ENCRYPTION_KEY 
 
 The scripts take a backup and download it into your Cloud Shell session. That archive is encrypted with this key, and the `.env` holding the key is *inside* the archive. Without it recorded separately, the backup cannot be opened.
 
-## Step 5. Get the scripts
+## Step 5. Download the scripts
+
+Three files: the two scripts and the shared library they both source. They must
+sit in the same directory.
 
 ```
-git clone https://github.com/dadatuputi/bitwarden_gcloud.git
-cd bitwarden_gcloud
+mkdir -p ~/bwgc && cd ~/bwgc
+for f in lib-bwgc-cloudinit.sh migrate-to-data-disk.sh upgrade-cos.sh; do curl -fsSLO "https://raw.githubusercontent.com/dadatuputi/bitwarden_gcloud/master/utilities/$f"; done
+chmod +x migrate-to-data-disk.sh upgrade-cos.sh
+```
+
+Check you have all three:
+
+```
+ls -l ~/bwgc
+```
+
+```
+-rw-r--r-- 1 you you  2837 lib-bwgc-cloudinit.sh
+-rwxr-xr-x 1 you you 10114 migrate-to-data-disk.sh
+-rwxr-xr-x 1 you you 12863 upgrade-cos.sh
+```
+
+These delete instances and create disks. Read them before running them:
+
+```
+less migrate-to-data-disk.sh
 ```
 
 ---
@@ -149,7 +173,7 @@ Run this once. Every future upgrade is Part 4 alone.
 ## Step 9. Start the migration
 
 ```
-./utilities/migrate-to-data-disk.sh --instance $INSTANCE --zone $ZONE
+./migrate-to-data-disk.sh --instance $INSTANCE --zone $ZONE
 ```
 
 ## Step 10. Read the sizing decision
@@ -225,7 +249,7 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'rm -rf ~/bitwarden_gcloud'
 ## Step 16. Start the upgrade
 
 ```
-./utilities/upgrade-cos.sh --instance $INSTANCE --zone $ZONE
+./upgrade-cos.sh --instance $INSTANCE --zone $ZONE
 ```
 
 ## Step 17. Confirm the plan
@@ -348,7 +372,7 @@ The data disk is never rewritten by the upgrade, so it carries your vault either
 **If the new milestone misbehaves**, run the same swap against the previous family:
 
 ```
-./utilities/upgrade-cos.sh --instance $INSTANCE --zone $ZONE --image-family cos-125-lts
+./upgrade-cos.sh --instance $INSTANCE --zone $ZONE --image-family cos-125-lts
 ```
 
 **If the data disk itself is lost**, restore from the archive downloaded in Step 18. On a fresh deployment, write a minimal `.env` containing only the key from Step 4 — the real `.env` comes back from inside the archive:
