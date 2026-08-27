@@ -76,7 +76,67 @@ export ZONE=us-central1-a
 
 Replace the two values with what the previous command showed.
 
-## Step 4. Record your backup encryption key
+---
+
+# Part 2 — Do you need this?
+
+## Step 4. Find your milestone
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep -E "VERSION|BUILD_ID" /etc/os-release'
+```
+
+Output:
+
+```
+VERSION=109
+VERSION_ID=109
+BUILD_ID=17800.570.50
+```
+
+Note the `VERSION` number.
+
+## Step 5. Check whether that milestone is still supported
+
+Substitute your number for `109`:
+
+```
+gcloud compute images describe-from-family cos-109-lts --project cos-cloud --format='value(name)'
+```
+
+If it is **out of support**, the family has been withdrawn and you get:
+
+```
+ERROR: (gcloud.compute.images.describe-from-family) NOT_FOUND: The resource
+'projects/cos-cloud/global/images/family/cos-109-lts' was not found
+```
+
+That error is the answer: this milestone receives no further security patches, and this page applies.
+
+If it is **still supported** you get an image name instead, and upgrading is optional.
+
+## Step 6. See which milestones are available
+
+```
+gcloud compute images list --project cos-cloud --format="value(family)" | grep -E '^cos-[0-9]+-lts$' | sort -u -t- -k2 -n
+```
+
+```
+cos-117-lts
+cos-121-lts
+cos-125-lts
+cos-129-lts
+```
+
+The highest one listed is where you are going. The scripts pick it automatically; this is only so you know what to expect.
+
+This works because `gcloud compute images list` omits deprecated images unless asked, so a family only appears while at least one of its images is current. Do not add `--show-deprecated` to answer this question: every individual build is marked deprecated once a newer one replaces it inside a perfectly healthy family, so the full listing reports live milestones as dead.
+
+---
+
+# Part 3 — Prepare
+
+## Step 7. Record your backup encryption key
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep BACKUP_ENCRYPTION_KEY ~/bitwarden_gcloud/.env'
@@ -86,7 +146,7 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep BACKUP_ENCRYPTION_KEY 
 
 The scripts take a backup and download it into your Cloud Shell session. That archive is encrypted with this key, and the `.env` holding the key is *inside* the archive. Without it recorded separately, the backup cannot be opened.
 
-## Step 5. Download the scripts
+## Step 8. Download the scripts
 
 Three files: the two scripts and the shared library they both source. They must
 sit in the same directory.
@@ -117,56 +177,7 @@ less migrate-to-data-disk.sh
 
 ---
 
-# Part 2 — Check whether you need to upgrade
-
-## Step 6. Find your milestone
-
-```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep -E "VERSION|BUILD_ID" /etc/os-release'
-```
-
-Output:
-
-```
-VERSION=109
-VERSION_ID=109
-BUILD_ID=17800.570.50
-```
-
-Note the `VERSION` number.
-
-## Step 7. Check whether that milestone is still supported
-
-Substitute your number for `109`:
-
-```
-gcloud compute images describe-from-family cos-109-lts --project cos-cloud --format='value(name)'
-```
-
-If it is **out of support**, the family has been withdrawn and you get:
-
-```
-ERROR: (gcloud.compute.images.describe-from-family) NOT_FOUND: The resource
-'projects/cos-cloud/global/images/family/cos-109-lts' was not found
-```
-
-That error is the answer: this milestone receives no further security patches, and this page applies.
-
-If it is **still supported** you get an image name instead, and upgrading is optional.
-
-## Step 8. See which milestones are available
-
-```
-for m in 117 121 125 129 133 137 141; do printf '%-14s ' "cos-$m-lts"; gcloud compute images describe-from-family "cos-$m-lts" --project cos-cloud --format='value(name)' 2>/dev/null || echo 'not published'; done
-```
-
-The highest one that returns a name is where you are going. The scripts pick it automatically; this is only so you know what to expect.
-
-> Do not answer this question by looking at *image* deprecation. Every individual build is marked deprecated when a newer one replaces it inside a perfectly healthy family, so an image listing reports live milestones as dead.
-
----
-
-# Part 3 — Move the vault onto its own disk
+# Part 4 — Move the vault onto its own disk
 
 Run this once. Every future upgrade is Part 4 alone.
 
@@ -244,7 +255,7 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'rm -rf ~/bitwarden_gcloud'
 
 ---
 
-# Part 4 — Upgrade the milestone
+# Part 5 — Upgrade the milestone
 
 ## Step 16. Start the upgrade
 
@@ -297,7 +308,7 @@ Use whatever milestone number the script reported.
 
 ---
 
-# Part 5 — Verify
+# Part 6 — Verify
 
 ## Step 21. Check the instance
 
