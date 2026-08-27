@@ -370,7 +370,17 @@ upgrade-cos.sh
   --overlap             keep the old instance until the new one verifies
   --keep-old            never delete the old instance
   --no-reserve-ip       let the external IP change instead of reserving it
+  --disk-name NAME      the vault data disk. Read from the instance when not
+                        given; pass it if you named the disk yourself during
+                        the migration
+  --mount PATH          where the data disk mounts, default /mnt/disks/bwgc
+  --boot-disk-device-name NAME
+                        device name for the new boot disk
+  --reboot-time HH:MM   OS update reboot window, default 06:00
+  --delete-first        destroy the old instance first. THIS IS THE DEFAULT.
   --yes                 skip prompts
+
+`./upgrade-cos.sh --help` prints the same list.
 ```
 
 ## What the update timer does not do

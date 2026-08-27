@@ -28,8 +28,10 @@ a boolean — `local` is enough for the migration, and the
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && grep -q "^BACKUP=" .env || echo "BACKUP=local" >> .env'
 gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd ~/bitwarden_gcloud && docker-compose up -d'
-``` The script checks this before it
-changes anything and stops if either is missing.
+```
+
+The script checks both before it changes anything and stops if either is
+missing.
 
 Everything below assumes those are done. If your Cloud Shell has timed out since, re-export the two variables:
 
@@ -66,7 +68,8 @@ WARNING: 20 GB of data plus a 10 GB boot disk is the whole 30 GB free tier
 allowance, with nothing spare.
 ```
 
-If nothing fits inside the free tier, it stops and tells you how to override.
+If nothing fits inside the free tier, it prices the overage and asks before
+continuing. It does not stop on its own — you decide.
 
 ## Step 3. Confirm the plan
 
@@ -84,38 +87,25 @@ Type `y`.
 
 ## Step 4. Stay at the keyboard
 
-Do not walk away here. The script asks four questions in total, and this step
-covers two of them. Its own numbering (`Step N/7`) is not this page's: script
-steps 1/7 to 5/7 all happen inside this one.
+Do not walk away here. The script stops and asks before anything irreversible,
+and it will sit at a prompt indefinitely.
 
-| Prompt | Default | What it means |
-|---|---|---|
-| `Proceed?` | **no** | The plan in Step 3. Already answered. |
-| `Replace the user-data metadata?` | **yes** | Records the disk layout on the instance. Say yes. It is printed after the whole cloud-config, twice, so scroll. |
-| `Reboot ... to prove the mount survives?` | **no** | Step 5 below. |
-| `Remove the old copy and create the symlink?` | **yes** | Step 7 below, offered here. Saying yes does it now. |
+**Every prompt defaults to no.** They all read `[y/N]`, in both scripts. Pressing
+Enter without typing anything aborts the run — it does not accept the default.
+Type `y`.
 
-The two that default to yes take a bare Enter. A script that appears to have
-stopped is usually sitting on one of them.
+Which prompts you see depends on your deployment, so this is not an exhaustive
+list. On a normal run expect:
 
+- `Proceed?` — the plan from Step 3
+- `Continue with a NN GB data disk?` — only when your boot disk is large enough
+  that the total exceeds the free tier, which it is on a deployment built from
+  the old instructions. See Step 2.
+- `Reboot ... to prove the mount survives?` — Step 5 below
+- `Remove the old copy and create the symlink?` — Step 7 below, offered here
 
-The script reclaims disk space, backs up and verifies the archive, creates and formats the disk, copies the deployment across, and writes the layout into instance metadata. See [Instance Metadata](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Instance-Metadata) for what that metadata contains and why the instance needs it.
-
-Reclaiming covers three things that accumulate quietly: unused images, the Docker build cache, and the vault log. `vaultwarden` has no log rotation, so on an older deployment that file is often the largest single item. One host gave back 756 MB of build cache and 596 MB of log:
-
-```
---- before ---
-TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
-Images          7         6         794MB     183.2MB (23%)
-Build Cache     91        0         756.4MB   756.4MB
---- after ---
-Images          7         6         794MB     183.2MB (23%)
-Build Cache     0         0         0B        0B
-```
-
-The build cache only rebuilds if you build images locally, which this project does not do by default.
-
-That last part matters: COS mounts `/etc` on tmpfs, so a `.mount` unit written to `/etc/systemd/system` disappears at the next reboot. The layout goes into cloud-init instead, which reapplies on every boot.
+The script's own numbering is not this page's: its `Step 1/7` through `Step 5/7`
+all happen inside this one page-step.
 
 ## Step 5. Approve the reboot
 
@@ -174,13 +164,36 @@ within 3 GB of filling the default size?
            no  -> stop, and offer --force
 ```
 
-The ceiling is what the free tier leaves beside the boot disk, so it moves on its own if a milestone ever needs more. With today's 10 GB boot disk that is 20 GB:
+The ceiling is whatever the free tier leaves beside **your** boot disk, which
+the script reads from the instance rather than assuming.
+
+That distinction matters here more than anywhere else on this page. The old
+installation instructions created a **30 GB** boot disk, which is the whole free
+allowance on its own, so most deployments arriving at this page have no room for
+a data disk inside the tier at all. The script says so and asks:
+
+```
+NOTE: this instance has a 30 GB boot disk, so a 15 GB data disk
+puts you at 45 GB against a 30 GB free allowance.
+
+Persistent disks cannot be shrunk, so the boot disk stays this size until the
+instance is replaced. The COS upgrade does replace it, and builds the new one at
+10 GB, which brings you back inside the allowance. Until then the overage is
+about $0.60 a month at $0.04 per GB.
+Continue with a 15 GB data disk? [y/N]
+```
+
+This is the normal outcome of migrating a deployment built from the old
+instructions, not a fault. The overage lasts until you run the COS upgrade,
+which rebuilds the boot disk at 10 GB and leaves you at 25 GB of 30 GB.
+
+On a 10 GB boot disk the ceiling is 20 GB and the sizing goes:
 
 | Vault | Data disk | Result |
 |---|---|---|
 | up to 11 GB | 15 GB | 25 GB total, 5 GB spare |
 | 12–17 GB | 20 GB | prompts first, no margin left |
-| 18 GB or more | stops | `--force --disk-size <size>` to accept the charge |
+| 18 GB or more | prompts | `--force --disk-size <size>` to accept the charge |
 
 ## Free tier
 
