@@ -80,40 +80,59 @@ Replace the two values with what the previous command showed.
 
 # Part 2 — Do you need this?
 
-## Step 4. Find your milestone
+## Step 4. Find what your instance is running
 
 ```
 export MILESTONE=$(gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep ^VERSION_ID= /etc/os-release' 2>/dev/null | cut -d= -f2 | tr -d '\r')
-echo "milestone $MILESTONE"
+export SRC_IMAGE=$(gcloud compute ssh $INSTANCE --zone $ZONE --command 'curl -s -H "Metadata-Flavor: Google" http://metadata.google.internal/computeMetadata/v1/instance/image' 2>/dev/null | sed 's|.*/||' | tr -d '\r')
+echo "milestone $MILESTONE, built from $SRC_IMAGE"
 ```
 
 ```
-milestone 109
+milestone 109, built from cos-stable-109-17800-0-51
 ```
 
-If that comes back empty, the SSH connection failed rather than the parsing.
-Check the instance is running:
+If either comes back empty the SSH connection failed rather than the parsing:
 
 ```
 gcloud compute instances describe $INSTANCE --zone $ZONE --format='value(status)'
 ```
 
-## Step 5. Check whether that milestone is still supported
+## Step 5. Check whether it is still current
+
+Ask which family that image belongs to, and whether it has been superseded:
+
+```
+gcloud compute images describe $SRC_IMAGE --project cos-cloud --format='value(family,deprecated.state)'
+```
+
+```
+cos-stable	DEPRECATED
+```
+
+`DEPRECATED` here only means a newer build exists, which is true of almost every image eventually. It is not the interesting answer.
+
+The question that matters is whether your **milestone** is still supported. Milestone-pinned families are always named `-lts`; the rolling channels (`cos-stable`, `cos-beta`, `cos-dev`) carry no milestone number, so an instance built from one still sits on whichever milestone that image came from.
 
 ```
 gcloud compute images describe-from-family cos-$MILESTONE-lts --project cos-cloud --format='value(name)'
 ```
 
-If it is **out of support**, the family has been withdrawn and you get:
+Three possible outcomes:
+
+| Result | Meaning |
+|---|---|
+| An image name | That milestone is still supported. Upgrading is optional. |
+| `NOT_FOUND` **and** the milestone once had an LTS family | Support has ended. This page applies. |
+| `NOT_FOUND` **and** it never had one | You are on a beta or dev milestone. Move to an LTS one. |
+
+Tell the last two apart by asking whether any image ever carried that family:
 
 ```
-ERROR: (gcloud.compute.images.describe-from-family) NOT_FOUND: The resource
-'projects/cos-cloud/global/images/family/cos-109-lts' was not found
+gcloud compute images list --project cos-cloud --show-deprecated --format="value(family)" | grep -cx "cos-$MILESTONE-lts"
 ```
 
-That error is the answer: this milestone receives no further security patches, and this page applies.
-
-If it is **still supported** you get an image name instead, and upgrading is optional.
+A non-zero count means the family existed and has since been withdrawn — the second row. Zero means it never existed — the third. Either way you want to move.
 
 ## Step 6. See which milestones are available
 
