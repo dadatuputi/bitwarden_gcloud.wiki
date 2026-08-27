@@ -96,11 +96,14 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd ~/
 The `. ~/.bwgc-compose.sh` prefix is not optional over ssh. See
 [Running compose commands yourself](#running-compose-commands-yourself) below.
 
-The maintenance scripts take a backup and download it into this Cloud Shell session. That archive is encrypted with this key, and the `.env` holding the key is
-*inside* the archive — but only when `BACKUP_ENV=true` is set. It ships `false`,
-in which case the archive holds the vault database and nothing else. The
-maintenance scripts refuse to run until it is `true`, because the backup they
-take is your rollback. Without it recorded separately, the backup cannot be opened.
+The maintenance scripts take a backup and download it into this Cloud Shell session. If `BACKUP_ENCRYPTION_KEY` is set, that archive is encrypted with it and cannot
+be opened without it — which is why you record it here. If it is unset, the
+archive is a plain `tar.gz`: still a usable backup, and nothing to record, but
+treat the file as a secret.
+
+Whether the archive also contains `.env` depends on `BACKUP_ENV`. The
+maintenance scripts print both facts before they take the backup, so you always
+know what you are holding. Without it recorded separately, the backup cannot be opened.
 
 The command looks in both possible locations, because the deployment moves from your home directory to the data disk during migration.
 

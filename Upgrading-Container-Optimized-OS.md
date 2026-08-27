@@ -367,9 +367,15 @@ rm -f ~/bitwarden_gcloud && ln -s ~/bwgc-restore ~/bitwarden_gcloud
 cd ~/bwgc-restore && docker-compose up -d
 ```
 
-The real `.env` comes back from inside the archive, so the one written here only
-needs the key — provided `BACKUP_ENV=true` was set when the backup was taken.
-The maintenance scripts require that, so any backup they produced has it.
+Whether the real `.env` comes back from inside the archive depends on
+`BACKUP_ENV` having been `true` when the backup was taken; the script printed
+which case you were in at the time. If it did, the `.env` written above is
+replaced by the restore and you are done. If it did not, the restore brings back
+the database only, and you must write a full `.env` yourself — at minimum
+`DOMAIN` and `EMAIL`, or Caddy will not start.
+
+If the archive is not encrypted, drop the `-pass` handling and untar it
+directly; `backup restore` handles both.
 
 ---
 

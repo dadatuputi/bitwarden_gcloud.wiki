@@ -19,16 +19,17 @@ present but exited. Check:
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker ps --format "{{.Names}}" | grep -qx backup && echo running || echo NOT running'
 ```
 
-Three settings are needed, and all three ship commented out or false:
+One setting is required, and two more decide what the backup is worth to you:
 
-| Setting | Value | Why |
+| Setting | Required | What it changes |
 |---|---|---|
-| `BACKUP` | `local` | Names a method, not a boolean. The [Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup) page covers `email` and `rclone`. |
-| `BACKUP_ENCRYPTION_KEY` | your key | Encrypts the archive, and the copy downloaded to Cloud Shell. |
-| `BACKUP_ENV` | `true` | Puts `.env` inside the archive. Without it a restore brings back the database but none of the settings the stack needs to start. |
+| `BACKUP` | **yes**, `local` is enough | Names a method, not a boolean. Without it there is no backup container and no backup. The [Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup) page covers `email` and `rclone`. |
+| `BACKUP_ENCRYPTION_KEY` | no | Set, the archive and the copy downloaded to Cloud Shell are encrypted with it — record it somewhere else or they cannot be opened. Unset, both are plain `tar.gz` holding your vault: still a working backup, but treat the files as secrets. |
+| `BACKUP_ENV` | no | Set to `true`, `.env` goes inside the archive and a restore brings your settings back too. Left `false`, the archive holds the database only and a restore means writing `.env` by hand. |
 
-The script checks all three before it changes anything and stops if any is
-missing. Set them on the instance and bring the stack up:
+Only the first stops the script. It prints which of the other two you have
+before it takes the backup, so you can decide then. Set what you want on the
+instance and bring the stack up:
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && grep -q "^BACKUP=" .env || echo "BACKUP=local" >> .env'
