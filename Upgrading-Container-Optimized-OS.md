@@ -83,25 +83,25 @@ Replace the two values with what the previous command showed.
 ## Step 4. Find your milestone
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep -E "VERSION|BUILD_ID" /etc/os-release'
+export MILESTONE=$(gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep ^VERSION_ID= /etc/os-release' 2>/dev/null | cut -d= -f2 | tr -d '\r')
+echo "milestone $MILESTONE"
 ```
 
-Output:
-
 ```
-VERSION=109
-VERSION_ID=109
-BUILD_ID=17800.570.50
+milestone 109
 ```
 
-Note the `VERSION` number.
+If that comes back empty, the SSH connection failed rather than the parsing.
+Check the instance is running:
+
+```
+gcloud compute instances describe $INSTANCE --zone $ZONE --format='value(status)'
+```
 
 ## Step 5. Check whether that milestone is still supported
 
-Substitute your number for `109`:
-
 ```
-gcloud compute images describe-from-family cos-109-lts --project cos-cloud --format='value(name)'
+gcloud compute images describe-from-family cos-$MILESTONE-lts --project cos-cloud --format='value(name)'
 ```
 
 If it is **out of support**, the family has been withdrawn and you get:
@@ -342,10 +342,21 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker exec backup ash /bac
 
 ## Step 25. Check the vault from outside
 
-Substitute your domain:
+Read the domain out of the vault's own configuration rather than typing it:
 
 ```
-curl -sI https://YOUR_DOMAIN/api/version | head -1
+export DOMAIN=$(gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep -E "^DOMAIN=" /mnt/disks/bwgc/bitwarden_gcloud/.env' 2>/dev/null | cut -d= -f2 | tr -d '\r"'"'"'')
+echo "domain $DOMAIN"
+```
+
+```
+domain vault.example.com
+```
+
+Check the vault answers:
+
+```
+curl -sI https://$DOMAIN/api/version | head -1
 ```
 
 ```
@@ -355,7 +366,7 @@ HTTP/2 200
 And that the security headers reach subpaths, not just the root:
 
 ```
-curl -sI https://YOUR_DOMAIN/admin | grep -i x-frame-options
+curl -sI https://$DOMAIN/admin | grep -i x-frame-options
 ```
 
 ```
