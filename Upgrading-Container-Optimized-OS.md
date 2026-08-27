@@ -1,17 +1,12 @@
 A running Container-Optimized OS instance never moves to a newer milestone. Patches arrive within the milestone it was built on, and when that milestone stops shipping builds the instance stops receiving them. Moving milestones means building a new instance.
 
-This page walks through it. Two scripts do the work:
+`upgrade-cos.sh` does it. Run it in [Cloud Shell](https://shell.cloud.google.com/), which has `gcloud` installed and authenticated — Container-Optimized OS does not ship it.
 
-| Script | When |
-|---|---|
-| `migrate-to-data-disk.sh` | Once, ever. Moves the vault onto its own disk. |
-| `upgrade-cos.sh` | Every upgrade after that. |
-
-Both live in `utilities/` in the repository; Step 5 downloads them.
-
-Once the vault is on its own disk, upgrading never touches your data — the disk detaches from the old instance and attaches to the new one.
-
-Everything runs in [Cloud Shell](https://shell.cloud.google.com/), which has `gcloud` already installed and authenticated. COS does not ship `gcloud`, so these cannot run on the instance itself.
+> **Prerequisite.** Your vault must already be on its own persistent disk. If it is not, do [Migrating to a Data Disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk) first — once, then never again. Check with:
+>
+> ```
+> gcloud compute ssh INSTANCE --zone ZONE --command 'df -h /mnt/disks/bwgc'
+> ```
 
 Work through the verification steps rather than assuming success, and delete nothing until the vault serves from the new instance.
 
@@ -126,13 +121,22 @@ Three possible outcomes:
 | `NOT_FOUND` **and** the milestone once had an LTS family | Support has ended. This page applies. |
 | `NOT_FOUND` **and** it never had one | You are on a beta or dev milestone. Move to an LTS one. |
 
-Tell the last two apart by asking whether any image ever carried that family:
+If you got `NOT_FOUND`, you want to move either way, so you can stop here and carry on.
+
+<details>
+<summary>Telling the two <code>NOT_FOUND</code> cases apart (optional, slow)</summary>
+
+Ask whether any image ever carried that family. This walks every image in
+`cos-cloud` and takes about a minute:
 
 ```
 gcloud compute images list --project cos-cloud --show-deprecated --format="value(family)" | grep -cx "cos-$MILESTONE-lts"
 ```
 
-A non-zero count means the family existed and has since been withdrawn — the second row. Zero means it never existed — the third. Either way you want to move.
+A non-zero count means the family existed and has since been withdrawn. Zero
+means it never existed and you are on a beta or dev milestone.
+
+</details>
 
 ## Step 6. See which milestones are available
 
@@ -196,93 +200,15 @@ less migrate-to-data-disk.sh
 
 ---
 
-# Part 4 — Move the vault onto its own disk
+# Part 4 — Upgrade
 
-Run this once. Every future upgrade is Part 4 alone.
-
-## Step 9. Start the migration
-
-```
-./migrate-to-data-disk.sh --instance $INSTANCE --zone $ZONE
-```
-
-## Step 10. Read the sizing decision
-
-The script measures your vault and picks a disk size:
-
-```
-Vault is 1 GB; data disk will be 15GB (boot 10 GB, free tier 30 GB).
-```
-
-If your vault is close to filling the default, it offers to expand and warns you why that matters:
-
-```
-Vault is 13 GB, within 3 GB of filling a 15 GB disk.
-Expanding the data disk to 20 GB.
-
-WARNING: 20 GB of data plus a 10 GB boot disk is the whole 30 GB free tier
-allowance, with nothing spare.
-```
-
-If nothing fits inside the free tier, it stops and tells you how to override.
-
-## Step 11. Confirm the plan
-
-```
-=== Plan
-  instance    bitwarden  (us-central1-a)
-  deployment  /home/you/bitwarden_gcloud
-  new disk    bwgc-data  15GB  pd-standard
-  mounted at  /mnt/disks/bwgc
-  This will reboot the instance to prove the mount survives.
-Proceed? [y/N]
-```
-
-Type `y`.
-
-## Step 12. Wait through the steps
-
-The script reclaims disk space, backs up and verifies the archive, creates and formats the disk, copies the deployment across, and writes the layout into instance metadata.
-
-That last part matters: COS mounts `/etc` on tmpfs, so a `.mount` unit written to `/etc/systemd/system` disappears at the next reboot. The layout goes into cloud-init instead, which reapplies on every boot.
-
-## Step 13. Approve the reboot
-
-```
-Reboot bitwarden now to prove the mount survives? [y/N]
-```
-
-Type `y`. **This is deliberate.** A mount that does not come back after a reboot produces a vault that starts against an empty directory, and it is far better to discover that now than during an upgrade.
-
-The instance takes a couple of minutes to return. The script waits, then prints the mount and the running containers.
-
-## Step 14. Confirm the vault works
-
-```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'df -h /mnt/disks/bwgc && docker ps --format "{{.Names}}\t{{.Status}}"'
-```
-
-Then open your vault in a browser and log in. Check that your entries and attachments are there.
-
-## Step 15. Remove the old copy
-
-Only after that login succeeds:
-
-```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'rm -rf ~/bitwarden_gcloud'
-```
-
----
-
-# Part 5 — Upgrade the milestone
-
-## Step 16. Start the upgrade
+## Step 9. Start the upgrade
 
 ```
 ./upgrade-cos.sh --instance $INSTANCE --zone $ZONE
 ```
 
-## Step 17. Confirm the plan
+## Step 10. Confirm the plan
 
 ```
 === Resolving the target milestone
@@ -298,7 +224,7 @@ Proceed? [y/N]
 
 Type `y`.
 
-## Step 18. Note where your backup landed
+## Step 11. Note where your backup landed
 
 ```
 backup pulled to /home/you/bitwarden_gcloud/bwgc-backups/bw_backup_....aes256
@@ -307,7 +233,7 @@ KEEP THIS until the new instance is confirmed working from a real client.
 
 This is your rollback. It is encrypted with the key from Step 4.
 
-## Step 19. Let it run
+## Step 12. Let it run
 
 The script stops the stack, detaches the data disk, **deletes the old instance**, then creates the replacement with the disk attached from first boot.
 
@@ -315,7 +241,7 @@ Deleting first is deliberate: it keeps only one boot disk and one instance in ex
 
 There is no DNS step. The `ddns` container repoints your record when the stack starts.
 
-## Step 20. Confirm the new instance
+## Step 13. Confirm the new instance
 
 The new instance has a new name. Point your variable at it:
 
@@ -327,9 +253,9 @@ Use whatever milestone number the script reported.
 
 ---
 
-# Part 6 — Verify
+# Part 5 — Verify
 
-## Step 21. Check the instance
+## Step 14. Check the instance
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep -E "VERSION|BUILD_ID" /etc/os-release; docker --version; df -h /mnt/disks/bwgc; lsblk -o NAME,SIZE,TYPE | head -4'
@@ -337,7 +263,7 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'grep -E "VERSION|BUILD_ID" 
 
 You want the new milestone, a newer Docker, and the data disk mounted.
 
-## Step 22. Check the containers
+## Step 15. Check the containers
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker ps -a --format "{{.Names}}\t{{.Status}}"'
@@ -345,7 +271,7 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker ps -a --format "{{.N
 
 Every service `Up`, and `bitwarden` showing `healthy`.
 
-## Step 23. Check fail2ban
+## Step 16. Check fail2ban
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker exec fail2ban fail2ban-client status'
@@ -353,13 +279,13 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker exec fail2ban fail2b
 
 Jails should be listed. A count of `0` means fail2ban started but is protecting nothing.
 
-## Step 24. Check backups work on the new host
+## Step 17. Check backups work on the new host
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker exec backup ash /backup.sh local,rclone'
 ```
 
-## Step 25. Check the vault from outside
+## Step 18. Check the vault from outside
 
 Read the domain out of the vault's own configuration rather than typing it:
 
@@ -392,11 +318,11 @@ curl -sI https://$DOMAIN/admin | grep -i x-frame-options
 x-frame-options: DENY
 ```
 
-## Step 26. Log in from a real client
+## Step 19. Log in from a real client
 
 **Do this before deleting anything.** A vault returning `200` is not the same as a vault with your data in it. Check entries and attachments.
 
-## Step 27. Look for anything still billing
+## Step 20. Look for anything still billing
 
 ```
 gcloud compute disks list --filter='-users:*'
@@ -501,10 +427,11 @@ The two are complements. Keep the timer; use these scripts to change milestone.
 
 - Assumes one instance, no external load balancer, and DNS handled by the `ddns` container. If you point DNS by hand, update it after the stack starts.
 - SSH host keys change with the instance; your client will warn on first connection.
-- `diskSizeGb` states what an image requires, not what its partitions consume. On a 30 GB disk COS uses 4.15 GB for OS partitions. Step 21 prints the split on the new instance.
+- `diskSizeGb` states what an image requires, not what its partitions consume. On a 30 GB disk COS uses 4.15 GB for OS partitions. Step 14 prints the split on the new instance.
 
 ## See also
 
 - [Installation](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation)
 - [Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup)
 - `utilities/README-cos-updates.md`
+
