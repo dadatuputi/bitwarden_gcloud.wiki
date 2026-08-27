@@ -65,6 +65,20 @@ Type `y`.
 
 The script reclaims disk space, backs up and verifies the archive, creates and formats the disk, copies the deployment across, and writes the layout into instance metadata.
 
+Reclaiming covers three things that accumulate quietly: unused images, the Docker build cache, and the vault log. `vaultwarden` has no log rotation, so on an older deployment that file is often the largest single item. One host gave back 756 MB of build cache and 596 MB of log:
+
+```
+--- before ---
+TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
+Images          7         6         794MB     183.2MB (23%)
+Build Cache     91        0         756.4MB   756.4MB
+--- after ---
+Images          7         6         794MB     183.2MB (23%)
+Build Cache     0         0         0B        0B
+```
+
+The build cache only rebuilds if you build images locally, which this project does not do by default.
+
 That last part matters: COS mounts `/etc` on tmpfs, so a `.mount` unit written to `/etc/systemd/system` disappears at the next reboot. The layout goes into cloud-init instead, which reapplies on every boot.
 
 ## Step 5. Approve the reboot
