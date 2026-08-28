@@ -187,10 +187,7 @@ is already offline.
 Both read `[y/N]` and default to no, so both need a typed `y`. Between them the
 vault is down and the script waits indefinitely, so do not walk away here.
 
-Then it runs:
-
-
-The script stops the stack, detaches the data disk, **deletes the old instance**, then creates the replacement with the disk attached from first boot.
+Then it runs. The script stops the stack, detaches the data disk, **deletes the old instance**, then creates the replacement with the disk attached from first boot.
 
 Deleting first is deliberate: it keeps only one boot disk and one instance in existence, so neither the disk allowance nor the instance-hours allowance is drawn down twice. Your data is on the detached disk and in the backup you just downloaded.
 
@@ -316,66 +313,129 @@ still attached to the new instance. Nothing to do is the normal outcome.
 
 # Rollback
 
-The data disk is never rewritten by the upgrade, so it carries your vault either way.
-
-**If the new milestone misbehaves**, run the same swap against the previous family:
-
-```
-./upgrade-cos.sh --instance $INSTANCE --zone $ZONE --image-family cos-125-lts
-```
-
-> The script asks two questions: `Proceed?` and, because deleting first is the
-> default, `Delete ... now, before the replacement exists?`. Both default to no,
-> so both need a typed `y`.
-
-**If the data disk itself is lost**, restore from the archive downloaded in Step 6. On a fresh deployment, write a minimal `.env` containing only the key you recorded in [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup) — the real `.env` comes back from inside the archive:
-
-Run these in an interactive session (`gcloud compute ssh $INSTANCE --zone $ZONE`),
-not as `--command` one-liners: `docker-compose` is a shell function, and a
-non-interactive shell does not load it.
-
-First send the archive up from Cloud Shell, where Step 6 downloaded it. It is
-not on the instance:
+**If the new milestone misbehaves**, run the same swap against the previous
+family. Give the replacement an explicit name — by this point `$INSTANCE` is the
+suffixed one, and without `--new-instance` you get names like
+`bitwarden-129-125`:
 
 ```
-gcloud compute scp ~/bwgc/bwgc-backups/bw_backup_*.aes256 $INSTANCE:~/ --zone $ZONE
+./upgrade-cos.sh --instance $INSTANCE --zone $ZONE --new-instance bitwarden-rollback --image-family cos-125-lts
 ```
 
-Then, in an interactive session on the instance, get a deployment to restore
-into and put the archive where the backup container looks:
+The data disk is never rewritten by the upgrade, so it carries your vault either
+way.
 
-Restore into a new directory, not `~/bitwarden_gcloud`. On any instance this
-wiki builds that path is already a symlink to the data disk, so cloning over it
-fails and the commands after it would run against your live deployment:
+---
+
+## If the data disk itself is lost
+
+This is the only path that needs the downloaded archive. It has more moving
+parts than the rest of this page, so read it through before starting.
+
+Three things are worth knowing before you begin, because none of them are
+obvious and each one stops the procedure:
+
+- **The restore does not put `.env` back.** The archive contains it when
+  `BACKUP_ENV=true` was set, but `backup restore` only writes into the data
+  directory — `.env` sits at the archive root and is never copied out. You
+  extract it yourself, below.
+- **The `backup` container needs more than the encryption key to start.** With
+  only `BACKUP_ENCRYPTION_KEY` set it logs `Backup is not configured, exiting`;
+  with `BACKUP` but no schedule it logs `BACKUP_SCHEDULE is empty; refusing to
+  start` and restart-loops.
+- **The restore refuses unless it can confirm vaultwarden is stopped.** It
+  cannot reach the Docker daemon from inside the container, so on a fresh
+  deployment it always refuses until you pass `RESTORE_FORCE=true`.
+
+### 1. Stop the units that would fight you
+
+Only if the instance still has them — that is, if you are rebuilding onto a host
+that has been through the migration. `bwgc-supervise.timer` runs every five
+minutes and recreates the stack from `/mnt/disks/bwgc`, using the same container
+names:
 
 ```
-git clone https://github.com/dadatuputi/bitwarden_gcloud.git ~/bwgc-restore && \
-cd ~/bwgc-restore && \
-echo 'BACKUP_ENCRYPTION_KEY=paste-your-key-here' > .env && \
-mkdir -p bitwarden/backups && \
-mv ~/bw_backup_*.aes256 bitwarden/backups/ && \
-docker-compose up -d backup && \
-docker exec -it backup backup restore /data/backups/bw_backup_YYYY-MM-DD-HHMMSS.tar.gz.aes256
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo systemctl stop bwgc-supervise.timer bwgc.service'
 ```
 
-The commands are chained with `&&` deliberately: if the clone fails, nothing
-after it runs. Once the restore reports success, point `~/bitwarden_gcloud` at
-the restored copy and start the stack:
+### 2. Send the archive up from Cloud Shell
+
+Step 6 downloaded it beside the scripts, not onto the instance:
 
 ```
-rm -f ~/bitwarden_gcloud && ln -s ~/bwgc-restore ~/bitwarden_gcloud
-cd ~/bwgc-restore && docker-compose up -d
+gcloud compute scp ~/bwgc/bwgc-backups/bw_backup_* $INSTANCE:~/ --zone $ZONE
 ```
 
-Whether the real `.env` comes back from inside the archive depends on
-`BACKUP_ENV` having been `true` when the backup was taken; the script printed
-which case you were in at the time. If it did, the `.env` written above is
-replaced by the restore and you are done. If it did not, the restore brings back
-the database only, and you must write a full `.env` yourself — at minimum
-`DOMAIN` and `EMAIL`, or Caddy will not start.
+### 3. Restore into a directory of its own
 
-If the archive is not encrypted, drop the `-pass` handling and untar it
-directly; `backup restore` handles both.
+Not `~/bitwarden_gcloud` — on any instance this wiki builds that is a symlink to
+the data disk. In an interactive session on the instance:
+
+```
+git clone https://github.com/dadatuputi/bitwarden_gcloud.git ~/bwgc-restore
+cd ~/bwgc-restore
+mkdir -p bitwarden/backups
+mv ~/bw_backup_* bitwarden/backups/
+```
+
+Recover your `.env` from the archive rather than writing one. Encrypted:
+
+```
+openssl enc -d -aes256 -salt -pbkdf2 -pass pass:'YOUR-KEY' \
+  -in bitwarden/backups/bw_backup_YYYY-MM-DD-HHMMSS.tar.gz.aes256 | tar xzf - .env
+```
+
+Unencrypted — the archive has no `.aes256` suffix:
+
+```
+tar xzf bitwarden/backups/bw_backup_YYYY-MM-DD-HHMMSS.tar.gz .env
+```
+
+If the archive has no `.env` in it, `BACKUP_ENV` was not `true` when it was
+taken. Write one from `.env.template`; `DOMAIN` and `EMAIL` are the two that
+stop the stack from starting if they are missing.
+
+### 4. Run the restore
+
+```
+docker-compose up -d backup
+docker exec -it -e RESTORE_FORCE=true backup backup restore /data/backups/bw_backup_YYYY-MM-DD-HHMMSS.tar.gz.aes256
+```
+
+`RESTORE_FORCE=true` is required here, for the reason given above. Check the
+result before going further:
+
+```
+ls -l bitwarden/db.sqlite3
+```
+
+### 5. Bring it up and adopt it
+
+```
+docker-compose up -d
+```
+
+Log in and confirm your entries. Only then repoint the convenience symlink, and
+only if the instance had one:
+
+```
+sudo rm -rf ~/bitwarden_gcloud && ln -s ~/bwgc-restore ~/bitwarden_gcloud
+```
+
+> If this host still has `bwgc.service`, it is bound to `/mnt/disks/bwgc` and
+> will keep starting the stack from there. Either move the restored deployment
+> onto the data disk at that path, or leave the units stopped and start the
+> stack yourself.
+
+### 6. Clean up
+
+The restore leaves a compose project of its own behind. Some files are
+root-owned, so this needs `sudo`:
+
+```
+docker-compose -p bwgc-restore down -v
+sudo rm -rf ~/bwgc-restore
+```
 
 ---
 
@@ -435,7 +495,10 @@ upgrade-cos.sh
   --new-instance NAME   default NAME-<milestone>
   --image-family FAM    default: newest live cos-*-lts
   --boot-size SIZE      default 10GB, raised to the image minimum if higher
-  --overlap             keep the old instance until the new one verifies
+  --overlap             keep the old instance until the new one verifies.
+                        Needs boot + boot + data inside 30 GB, so a data disk of
+                        10 GB or less. The default this wiki creates is 15 GB,
+                        which rules it out
   --keep-old            never delete the old instance
   --no-reserve-ip       let the external IP change instead of reserving it
   --disk-name NAME      the vault data disk. Read from the instance when not

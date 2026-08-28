@@ -98,12 +98,13 @@ The `. ~/.bwgc-compose.sh` prefix is not optional over ssh. See
 
 The maintenance scripts take a backup and download it into this Cloud Shell session. If `BACKUP_ENCRYPTION_KEY` is set, that archive is encrypted with it and cannot
 be opened without it — which is why you record it here. If it is unset, the
-archive is a plain `tar.gz`: still a usable backup, and nothing to record, but
-treat the file as a secret.
+archive is a plain `tar.gz` with no `.aes256` suffix: still a usable backup, and
+nothing to record, but treat the file as a secret.
 
-Whether the archive also contains `.env` depends on `BACKUP_ENV`. The
-maintenance scripts print both facts before they take the backup, so you always
-know what you are holding. Without it recorded separately, the backup cannot be opened.
+Whether the archive also contains `.env` depends on `BACKUP_ENV`, which
+`.env.template` ships as `true`. The maintenance scripts print both facts before
+they take the backup, so you always know what you are holding. Neither setting
+stops them from running. Without it recorded separately, the backup cannot be opened.
 
 The command looks in both possible locations, because the deployment moves from your home directory to the data disk during migration.
 
@@ -119,7 +120,7 @@ for f in lib-bwgc-cloudinit.sh migrate-to-data-disk.sh upgrade-cos.sh install-co
 chmod +x migrate-to-data-disk.sh upgrade-cos.sh install-cos-update-reboot.sh
 ```
 
-Check you have all three:
+Check you have all four:
 
 ```
 ls ~/bwgc

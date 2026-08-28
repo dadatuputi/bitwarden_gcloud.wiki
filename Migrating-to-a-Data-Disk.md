@@ -28,17 +28,21 @@ One setting is required, and two more decide what the backup is worth to you:
 | `BACKUP_ENV` | no | Set to `true`, `.env` goes inside the archive and a restore brings your settings back too. Left `false`, the archive holds the database only and a restore means writing `.env` by hand. |
 
 Only the first stops the script. It prints which of the other two you have
-before it takes the backup, so you can decide then. Set what you want on the
-instance and bring the stack up:
+before it takes the backup, so you can decide then.
+
+Set what you want on the instance and bring the stack up. The third command sets
+an encryption key only if you do not already have one — replace the placeholder
+with your own, or leave it out entirely for an unencrypted backup:
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && grep -q "^BACKUP=" .env || echo "BACKUP=local" >> .env'
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && sed -i "s/^BACKUP_ENV=.*/BACKUP_ENV=true/" .env; grep -q "^BACKUP_ENV=" .env || echo "BACKUP_ENV=true" >> .env'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && grep -q "^BACKUP_ENCRYPTION_KEY=." .env || echo "BACKUP_ENCRYPTION_KEY=change-me-to-something-long" >> .env'
 gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd ~/bitwarden_gcloud && docker-compose up -d'
 ```
 
-The script checks both before it changes anything and stops if either is
-missing.
+The script checks these before it changes anything. It stops only when there is
+no backup container, and reports the other two so you can decide.
 
 Everything below assumes those are done. If your Cloud Shell has timed out since, re-export the two variables:
 
