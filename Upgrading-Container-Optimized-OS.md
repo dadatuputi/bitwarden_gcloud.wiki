@@ -148,6 +148,7 @@ This works because `gcloud compute images list` omits deprecated images unless a
 ```
 === Resolving the target milestone
 newest live LTS family: cos-129-lts
+data disk read from bitwarden: bwgc-data
 
 === Plan
   from        bitwarden   (COS milestone 109)
@@ -371,6 +372,8 @@ gcloud compute scp ~/bwgc/bwgc-backups/bw_backup_YYYY-MM-DD-HHMMSS.tar.gz.aes256
 ```
 
 An unencrypted archive has no `.aes256` suffix. Use whichever name `ls` showed.
+That directory also holds `instance-<name>.json`, a configuration dump the
+upgrade saves — it is often the newest entry and it is not a backup.
 
 ### 3. Restore into a directory of its own
 
@@ -483,6 +486,11 @@ Then run the migration again, passing that name:
 It reads the deployment from `~/bitwarden_gcloud`, which now points at your
 restored copy.
 
+> If you reused the same disk name, the regenerated configuration is identical
+> to what is already set and `gcloud` answers `No change requested; skipping
+> update`. That is the correct outcome, not a refusal — the metadata already
+> named the right disk. A diff appears only when the name changed.
+>
 > **One prompt on this path is not optional.** Because the instance already has
 > metadata naming the disk you lost, the script asks
 > `Replace the user-data metadata? [y/N]` and shows a diff. **Answer `y`.**

@@ -100,8 +100,9 @@ session. What you get depends on two settings, and neither stops the scripts
 from running — they print both facts before taking the backup, so you always
 know what you are holding:
 
-| `BACKUP_ENCRYPTION_KEY` | The archive is encrypted with it and cannot be opened without it, which is why you record it here. Unset, the archive is a plain `tar.gz` with no `.aes256` suffix — still a usable backup, nothing to record, but treat the file as a secret. |
+| Setting | What it changes |
 |---|---|
+| `BACKUP_ENCRYPTION_KEY` | The archive is encrypted with it and cannot be opened without it, which is why you record it here. Unset, the archive is a plain `tar.gz` with no `.aes256` suffix — still a usable backup, nothing to record, but treat the file as a secret. |
 | `BACKUP_ENV` | `true`, which `.env.template` ships, puts your `.env` inside the archive so a restore can recover your settings. `false` leaves the archive holding your vault data only. |
 
 The command looks in both possible locations, because the deployment moves from your home directory to the data disk during migration.
