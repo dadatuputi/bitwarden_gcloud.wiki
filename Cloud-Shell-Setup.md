@@ -84,10 +84,9 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo grep "^BACKUP_ENCRYPTI
 
 **Copy the value somewhere outside this instance — a password manager entry, not a note on the box.**
 
-If that prints nothing, the key is not set. It ships commented out in
-`.env.template`, and the maintenance scripts refuse to run without it, because
-the backup they download would be an archive you cannot open. Set it in `.env`,
-bring the stack up, and come back:
+If that prints nothing, no key is set, and that is a supported configuration —
+the maintenance scripts will take an unencrypted backup and tell you so. To set
+one, put it in `.env` and bring the stack up:
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd ~/bitwarden_gcloud && docker-compose up -d'
@@ -96,15 +95,14 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd ~/
 The `. ~/.bwgc-compose.sh` prefix is not optional over ssh. See
 [Running compose commands yourself](#running-compose-commands-yourself) below.
 
-The maintenance scripts take a backup and download it into this Cloud Shell session. If `BACKUP_ENCRYPTION_KEY` is set, that archive is encrypted with it and cannot
-be opened without it — which is why you record it here. If it is unset, the
-archive is a plain `tar.gz` with no `.aes256` suffix: still a usable backup, and
-nothing to record, but treat the file as a secret.
+The maintenance scripts take a backup and download it into this Cloud Shell
+session. What you get depends on two settings, and neither stops the scripts
+from running — they print both facts before taking the backup, so you always
+know what you are holding:
 
-Whether the archive also contains `.env` depends on `BACKUP_ENV`, which
-`.env.template` ships as `true`. The maintenance scripts print both facts before
-they take the backup, so you always know what you are holding. Neither setting
-stops them from running. Without it recorded separately, the backup cannot be opened.
+| `BACKUP_ENCRYPTION_KEY` | The archive is encrypted with it and cannot be opened without it, which is why you record it here. Unset, the archive is a plain `tar.gz` with no `.aes256` suffix — still a usable backup, nothing to record, but treat the file as a secret. |
+|---|---|
+| `BACKUP_ENV` | `true`, which `.env.template` ships, puts your `.env` inside the archive so a restore can recover your settings. `false` leaves the archive holding your vault data only. |
 
 The command looks in both possible locations, because the deployment moves from your home directory to the data disk during migration.
 

@@ -329,42 +329,48 @@ way.
 
 ## If the data disk itself is lost
 
-This is the only path that needs the downloaded archive. It has more moving
-parts than the rest of this page, so read it through before starting.
+This is the only path that needs the downloaded archive. Read it through before
+starting.
 
-Three things are worth knowing before you begin, because none of them are
-obvious and each one stops the procedure:
+Three things are worth knowing first, because none is obvious:
 
-- **The restore does not put `.env` back.** The archive contains it when
-  `BACKUP_ENV=true` was set, but `backup restore` only writes into the data
-  directory — `.env` sits at the archive root and is never copied out. You
-  extract it yourself, below.
-- **The `backup` container needs more than the encryption key to start.** With
-  only `BACKUP_ENCRYPTION_KEY` set it logs `Backup is not configured, exiting`;
-  with `BACKUP` but no schedule it logs `BACKUP_SCHEDULE is empty; refusing to
-  start` and restart-loops.
+- **The restore writes `.env` to the wrong place for compose.** With
+  `BACKUP_ENV=true` the archive carries your `.env`, and the restore drops it at
+  `bitwarden/.env.restored`. Compose reads `.env` beside `docker-compose.yml`,
+  so you copy it into place yourself, below.
+- **Stopping the systemd units does not free the container names.**
+  `bwgc.service` stops containers without removing them, so they keep their
+  names and a new project cannot reuse them.
 - **The restore refuses unless it can confirm vaultwarden is stopped.** It
-  cannot reach the Docker daemon from inside the container, so on a fresh
-  deployment it always refuses until you pass `RESTORE_FORCE=true`.
+  cannot reach the Docker daemon from inside the container, so it needs
+  `RESTORE_FORCE=true` — which is only safe if vaultwarden really is stopped.
+  The steps below keep it stopped.
 
-### 1. Stop the units that would fight you
+### 1. Stop the old stack and free the container names
 
-Only if the instance still has them — that is, if you are rebuilding onto a host
-that has been through the migration. `bwgc-supervise.timer` runs every five
-minutes and recreates the stack from `/mnt/disks/bwgc`, using the same container
-names:
+Only on a host that has been through the migration. `bwgc-supervise.timer`
+recreates the stack from `/mnt/disks/bwgc` every five minutes using the same
+container names, so stop it, then remove the containers:
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo systemctl stop bwgc-supervise.timer bwgc.service'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker rm -f proxy bitwarden backup fail2ban ddns countryblock 2>/dev/null; true'
 ```
 
-### 2. Send the archive up from Cloud Shell
+Removing them destroys nothing: the vault lives on the data disk, and on this
+path that disk is already gone.
 
-Step 6 downloaded it beside the scripts, not onto the instance:
+### 2. Send one archive up from Cloud Shell
+
+Step 6 downloaded it beside the scripts, not onto the instance. Pick the one you
+want rather than globbing — there is usually more than one:
 
 ```
-gcloud compute scp ~/bwgc/bwgc-backups/bw_backup_* $INSTANCE:~/ --zone $ZONE
+ls -t ~/bwgc/bwgc-backups/
+gcloud compute scp ~/bwgc/bwgc-backups/bw_backup_YYYY-MM-DD-HHMMSS.tar.gz.aes256 $INSTANCE:~/ --zone $ZONE
 ```
+
+An unencrypted archive has no `.aes256` suffix. Use whichever name `ls` showed.
 
 ### 3. Restore into a directory of its own
 
@@ -378,64 +384,85 @@ mkdir -p bitwarden/backups
 mv ~/bw_backup_* bitwarden/backups/
 ```
 
-Recover your `.env` from the archive rather than writing one. Encrypted:
+You need a `.env` before compose will start anything. Recover the real one from
+the archive. Encrypted:
 
 ```
 openssl enc -d -aes256 -salt -pbkdf2 -pass pass:'YOUR-KEY' \
   -in bitwarden/backups/bw_backup_YYYY-MM-DD-HHMMSS.tar.gz.aes256 | tar xzf - .env
 ```
 
-Unencrypted — the archive has no `.aes256` suffix:
+Unencrypted:
 
 ```
 tar xzf bitwarden/backups/bw_backup_YYYY-MM-DD-HHMMSS.tar.gz .env
 ```
 
-If the archive has no `.env` in it, `BACKUP_ENV` was not `true` when it was
-taken. Write one from `.env.template`; `DOMAIN` and `EMAIL` are the two that
-stop the stack from starting if they are missing.
+If the archive has no `.env`, `BACKUP_ENV` was not `true` when it was taken.
+Copy `.env.template` and fill it in; `DOMAIN` and `EMAIL` are the two whose
+absence stops the stack from starting.
 
-### 4. Run the restore
+### 4. Run the restore, with the vault stopped
+
+`--no-deps` matters. Without it, compose starts `bitwarden` alongside `backup`,
+and the restore would overwrite the database while vaultwarden holds it open:
 
 ```
-docker-compose up -d backup
+docker-compose up -d --no-deps backup
 docker exec -it -e RESTORE_FORCE=true backup backup restore /data/backups/bw_backup_YYYY-MM-DD-HHMMSS.tar.gz.aes256
 ```
 
-`RESTORE_FORCE=true` is required here, for the reason given above. Check the
-result before going further:
+Drop the `.aes256` from that filename if your archive is unencrypted. Check the
+result:
 
 ```
-ls -l bitwarden/db.sqlite3
+ls -l bitwarden/db.sqlite3 bitwarden/.env.restored
 ```
 
-### 5. Bring it up and adopt it
+### 5. Put `.env` in place and bring the stack up
+
+The restore left the archive's `.env` at `bitwarden/.env.restored`. That is the
+real one, with your `DOMAIN`, `EMAIL` and tokens:
 
 ```
+cp bitwarden/.env.restored .env
 docker-compose up -d
 ```
 
-Log in and confirm your entries. Only then repoint the convenience symlink, and
-only if the instance had one:
+Log in and confirm your entries and attachments.
+
+### 6. Adopt the restored deployment
+
+**`~/bwgc-restore` is now your vault. Do not delete it.**
+
+Point the convenience path at it:
 
 ```
 sudo rm -rf ~/bitwarden_gcloud && ln -s ~/bwgc-restore ~/bitwarden_gcloud
 ```
 
-> If this host still has `bwgc.service`, it is bound to `/mnt/disks/bwgc` and
-> will keep starting the stack from there. Either move the restored deployment
-> onto the data disk at that path, or leave the units stopped and start the
-> stack yourself.
-
-### 6. Clean up
-
-The restore leaves a compose project of its own behind. Some files are
-root-owned, so this needs `sudo`:
+Then remove what the *old* deployment left behind — its network and cert volume
+survive independently of the directory that is gone:
 
 ```
-docker-compose -p bwgc-restore down -v
-sudo rm -rf ~/bwgc-restore
+docker network rm bitwarden_gcloud_default 2>/dev/null
+docker volume rm bitwarden_gcloud_caddycerts 2>/dev/null
 ```
+
+### 7. Get back onto a data disk
+
+You are running from the boot disk now, which is what the migration exists to
+avoid, and `bwgc.service` is still pointed at `/mnt/disks/bwgc` and stopped.
+Create a replacement disk and migrate onto it exactly as you did the first time:
+
+```
+gcloud compute disks create bwgc-data --size 15GB --type pd-standard --zone $ZONE
+gcloud compute instances attach-disk $INSTANCE --disk bwgc-data --device-name bwgc-data --zone $ZONE
+```
+
+Then follow [Migrating to a Data Disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk)
+again. It reads the deployment from `~/bitwarden_gcloud`, which now points at
+your restored copy, and it will re-enable the units when it writes the metadata.
 
 ---
 
