@@ -26,7 +26,7 @@ Two ways, and the choice changes four of the steps below. Pick before you start.
 **Cloudflare Tunnel — the default.** `cloudflared` makes an outbound connection
 to Cloudflare, which serves your hostname. The instance opens no ports, needs no
 firewall rules, issues no certificate and has no DNS record of its own. Three
-containers instead of seven.
+containers instead of six.
 
 **Caddy — the original.** Caddy runs on the instance, gets a Let's Encrypt
 certificate and serves on ports 80 and 443. You keep a DNS record pointed at the
@@ -131,11 +131,10 @@ cd ~/bwgc
 Check it:
 
 ```
-head -12 cloud-config.yaml
+grep -A3 '^bootcmd:' cloud-config.yaml
 ```
 
 ```
-#cloud-config
 bootcmd:
 - fsck.ext4 -tvy /dev/disk/by-id/google-bwgc-data
 - mkdir -p /mnt/disks/bwgc
@@ -166,7 +165,7 @@ What the less obvious flags do:
 | `--disk name=bwgc-data,...,boot=no` | Attaches the vault disk. Created separately, so deleting the instance never deletes it. |
 | `device-name=bwgc-data` | Fixes the `/dev/disk/by-id/google-bwgc-data` path the mount relies on. |
 | `--metadata-from-file user-data=` | cloud-init mounts the data disk on every boot. |
-| `--tags http-server,https-server` | **Caddy path only.** They select the firewall rules in Step 6. On the tunnel path, drop this flag — nothing needs to reach the instance from outside. |
+| `--tags http-server,https-server` | **Caddy path only. On the tunnel path, drop this flag.** Dropping it is what keeps the ports closed, not skipping Step 6: a default GCP project already carries `default-allow-http` and `default-allow-https`, which target exactly these two tags from anywhere. Tag the instance and 80 and 443 are open whether or not you create the rules in Step 6. |
 | `--scopes compute-ro` | Lets the instance check whether its own milestone is still supported. |
 
 The `user-data` document does more than mount the disk: it starts the stack
@@ -249,8 +248,11 @@ docker-compose version
 ```
 
 ```
-Docker Compose version v2.36.1
+Docker Compose version v5.4.0
 ```
+
+The exact version will differ — compose comes from the `docker:cli` image, which
+moves. Any version printing here means the shim works.
 
 ---
 
@@ -261,7 +263,9 @@ cp .env.template .env
 nano .env
 ```
 
-The file is self-documenting. These are required on **both** paths:
+The file is self-documenting, but note that several of these ship commented
+out — you are uncommenting and filling in, not just filling in. These are
+required on **both** paths:
 
 | Setting | Why |
 |---|---|
@@ -272,9 +276,15 @@ The file is self-documenting. These are required on **both** paths:
 
 ## Tunnel path
 
-Create the tunnel and read out its token. This is all on your own machine, with
+Create the tunnel and read out its token.
+
+These four commands are the only ones on this page that do not run in Cloud
+Shell. `cloudflared tunnel login` opens a browser, so run them **on your own
+machine**, with
 [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)
-installed. The login is a browser step, once, like `gcloud auth login`:
+installed. The login is a browser step, once, like `gcloud auth login`. The
+token the last command prints is what you carry back — copy it, and paste it
+into `.env` on the instance:
 
 ```
 cloudflared tunnel login
@@ -307,7 +317,10 @@ DDNS credentials go in `ddns/ddclient.conf`, not here.
 
 - [Configure DDNS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/DDNS) — required on this path
 
-Restrict it, since it holds the admin token and backup encryption key:
+## Both paths
+
+Restrict the file. It holds your admin token, your backup encryption key, and on
+the tunnel path the tunnel token as well:
 
 ```
 chmod 600 .env

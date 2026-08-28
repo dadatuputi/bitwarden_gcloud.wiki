@@ -42,16 +42,43 @@ Use the same hostname you are already serving on, so your clients need no change
 
 ---
 
-# Step 3. Switch the deployment over
+# Step 3. Stop the current stack first
 
-On the instance, in the deployment directory:
+Order matters here, and getting it backwards leaves four containers running that
+you will think are stopped. Compose only stops what the file set it is reading
+selects, so `down` has to run **before** `.env` names the tunnel overlay —
+afterwards, those four services are deselected and `down` skips them.
+
+Connect, and go to the deployment. It is on the data disk if you have migrated,
+and in your home directory if you have not:
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE
-cd ~/bitwarden_gcloud
+cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)"
+pwd
 ```
 
-Add two lines to `.env`:
+Now stop everything, while `.env` still describes the stack you are running:
+
+```
+. ~/.bwgc-compose.sh
+docker-compose down
+```
+
+Confirm nothing is left:
+
+```
+docker ps
+```
+
+That should list no containers. If any remain, stop them before continuing —
+they hold the names and ports the new stack needs.
+
+---
+
+# Step 4. Switch it over
+
+Only now add two lines to `.env`:
 
 ```
 COMPOSE_FILE=docker-compose.yml:docker-compose.tunnel.yml
@@ -61,38 +88,52 @@ TUNNEL_TOKEN=<the token from Step 1>
 Check you are about to get what you expect — three services, not six:
 
 ```
-. ~/.bwgc-compose.sh
 docker-compose config --services
 ```
 
-Then bring the stack across. `down` first, so the four services the tunnel retires are actually stopped rather than left running alongside it:
+Then bring it up:
 
 ```
-docker-compose down
 docker-compose up -d
+docker ps
 ```
+
+Three containers: `bitwarden`, `backup`, `cloudflared`. If you see six or seven,
+`down` ran after the edit rather than before it. Take `COMPOSE_FILE` back out of
+`.env`, run `docker-compose down`, put it back, and `up -d` again.
 
 ---
 
-# Step 4. Confirm it works
+# Step 5. Confirm it works
 
 ```
 docker-compose logs -f cloudflared
 ```
 
-Connections to Cloudflare's edge mean the tunnel is up. Then load your vault in a browser and log in from a real client.
+Connections to Cloudflare's edge mean the tunnel is up. Then load your vault in a
+browser and log in from a real client.
 
-Confirm the instance itself is now unreachable, which is the point of the exercise:
+Now confirm the instance itself is unreachable, which is the point of the
+exercise:
 
 ```
 curl -m 10 http://$(gcloud compute instances describe $INSTANCE --zone $ZONE --format='value(networkInterfaces[0].accessConfigs[0].natIP)')/
 ```
 
-That should time out. If it answers, the firewall rules are still in place — Step 5.
+That should time out. If it answers instead, check in this order:
+
+1. **`docker ps` shows more than three containers.** Caddy is still running and
+   still holds port 80. Go back to Step 4.
+2. **Three containers, but the address still answers.** The instance still
+   carries its ingress tags — Step 6.
+
+Do not skip the first check. Removing the tags makes the symptom disappear
+either way, so it is easy to conclude the tags were the cause while four
+containers keep running.
 
 ---
 
-# Step 5. Remove what you no longer need
+# Step 6. Remove what you no longer need
 
 Only after the vault works through the tunnel.
 
@@ -149,4 +190,28 @@ What you genuinely lose is the long ban: five failures in six hours earning a mu
 
 # Going back
 
-Remove the two lines from `.env`, then `docker-compose down && docker-compose up -d`. You will need the firewall rules and tags again, and a DNS record pointing at the instance. Nothing about your vault data depends on which path you are on.
+Same ordering rule, in reverse. Stop the stack **before** you remove the lines
+from `.env`, or `down` reads the base file set, finds no `cloudflared` in it, and
+leaves the tunnel running — still serving the hostname you believe you have just
+closed:
+
+```
+cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)"
+. ~/.bwgc-compose.sh
+docker-compose down
+docker ps
+```
+
+`docker ps` should list nothing. Then remove `COMPOSE_FILE` and `TUNNEL_TOKEN`
+from `.env` and bring the Caddy stack back:
+
+```
+docker-compose up -d
+docker ps
+```
+
+Six containers, including `proxy`. You will also need the firewall rules and the
+ingress tags again, and a DNS record pointing at the instance, since the CNAME
+now points at a tunnel you are no longer running.
+
+Nothing about your vault data depends on which path you are on.
