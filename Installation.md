@@ -9,11 +9,50 @@ This was originally discussed [here](https://bradford.la/2020/self-host-bitwarde
 # Step 0. Prerequisites
 
 - A Google Cloud account with billing enabled — the Always Free tier still requires it
-- A domain name or DDNS account
-  - Cloudflare is principally supported in this documentation
-  - Any ddclient-compatible provider works: see [DDNS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/DDNS)
+- A domain name
+- A free Cloudflare account with that domain on it, for the default path below
+- An SMTP relay, so the vault can send invitations and password hints and the
+  backup can tell you when it fails — see
+  [Email Providers](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Email-Providers)
 
 > Already running on an f1-micro from before August 2021? See [f1-micro to e2-micro Migration](https://github.com/dadatuputi/bitwarden_gcloud/wiki/f1%E2%80%90micro-to-e2%E2%80%90micro-Migration) first.
+
+---
+
+# How your vault is reached
+
+Two ways, and the choice changes four of the steps below. Pick before you start.
+
+**Cloudflare Tunnel — the default.** `cloudflared` makes an outbound connection
+to Cloudflare, which serves your hostname. The instance opens no ports, needs no
+firewall rules, issues no certificate and has no DNS record of its own. Three
+containers instead of seven.
+
+**Caddy — the original.** Caddy runs on the instance, gets a Let's Encrypt
+certificate and serves on ports 80 and 443. You keep a DNS record pointed at the
+instance, and DDNS to update it when the address changes.
+
+| | Tunnel | Caddy |
+|---|---|---|
+| Open ports | none | 80 and 443 |
+| Firewall rules | none | two |
+| Certificate | Cloudflare's | Let's Encrypt, on the instance |
+| DNS | a CNAME the tunnel creates | an A record you keep updated |
+| Who terminates TLS | Cloudflare | you |
+| Attachment size limit | 100 MB, Cloudflare's free plan | none |
+| Extra containers | `cloudflared` | `proxy`, `ddns`, `countryblock`, `fail2ban` |
+
+The trade worth understanding: on the tunnel path Cloudflare decrypts your
+traffic at its edge. Bitwarden encrypts vault contents on your device before
+sending them, so what Cloudflare can see is metadata and authentication traffic,
+not your passwords. If you would rather nobody sit in that position, take the
+Caddy path — it is fully supported, not a legacy fallback.
+
+Steps 0 to 5, 7, 8 and 11 are the same either way. Steps 5, 6, 9 and 10 differ,
+and say so where they do.
+
+Already running on Caddy and want to move? See
+[Switching to a Cloudflare Tunnel](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Switching-to-a-Cloudflare-Tunnel).
 
 ---
 
@@ -127,6 +166,7 @@ What the less obvious flags do:
 | `--disk name=bwgc-data,...,boot=no` | Attaches the vault disk. Created separately, so deleting the instance never deletes it. |
 | `device-name=bwgc-data` | Fixes the `/dev/disk/by-id/google-bwgc-data` path the mount relies on. |
 | `--metadata-from-file user-data=` | cloud-init mounts the data disk on every boot. |
+| `--tags http-server,https-server` | **Caddy path only.** They select the firewall rules in Step 6. On the tunnel path, drop this flag — nothing needs to reach the instance from outside. |
 | `--scopes compute-ro` | Lets the instance check whether its own milestone is still supported. |
 
 The `user-data` document does more than mount the disk: it starts the stack
@@ -145,6 +185,9 @@ gcloud compute disks list
 ---
 
 # Step 6. Create firewall rules
+
+> **Tunnel path: skip this step.** The tunnel dials out to Cloudflare, so
+> nothing needs to reach the instance and no rule should exist. Go to Step 7.
 
 Vaultwarden serves only over HTTPS, but port 80 is needed for Let's Encrypt
 challenges:
@@ -218,20 +261,51 @@ cp .env.template .env
 nano .env
 ```
 
-The file is self-documenting. Four settings are required:
+The file is self-documenting. These are required on **both** paths:
 
 | Setting | Why |
 |---|---|
-| `DOMAIN` | The name the vault is served on. |
-| `EMAIL` | Caddy's Let's Encrypt contact. The Caddyfile has `tls {$EMAIL}`, and Caddy cannot parse that line when it is empty, so the proxy will not start at all. |
-| `BACKUP` | Turns backups on. The maintenance scripts back up before they move or replace anything and refuse to run without it. |
-| `BACKUP_ENCRYPTION_KEY` | Encrypts those backups. Also required by the maintenance scripts. |
+| `DOMAIN` | The hostname the vault is served on. |
+| `BACKUP` | Turns backups on. `local` is enough. The maintenance scripts back up before they move or replace anything. |
+| `BACKUP_ENCRYPTION_KEY` | Encrypts those backups. Optional, but without it the archive is a plain `tar.gz` — see [Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup). |
+| `SMTP_*` | Vaultwarden sends invitations, password hints and new-device alerts; the backup container sends failure notices and the weekly status check. See [Email Providers](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Email-Providers). |
+
+## Tunnel path
+
+Create the tunnel and read out its token. This is all on your own machine, with
+[cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)
+installed. The login is a browser step, once, like `gcloud auth login`:
+
+```
+cloudflared tunnel login
+cloudflared tunnel create bitwarden
+cloudflared tunnel route dns bitwarden vault.example.com
+cloudflared tunnel token bitwarden
+```
+
+`tunnel route dns` creates the CNAME for you — there is no DNS record to manage
+by hand and no DDNS. Put the token, and the line that selects the tunnel, in
+`.env`:
+
+```
+COMPOSE_FILE=docker-compose.yml:docker-compose.tunnel.yml
+TUNNEL_TOKEN=<the token printed above>
+```
+
+`COMPOSE_FILE` is what switches the stack over. Without it you get the Caddy
+stack, whatever else is set.
+
+## Caddy path
+
+One more required setting:
+
+| Setting | Why |
+|---|---|
+| `EMAIL` | Caddy's Let's Encrypt contact. The Caddyfile has `tls {$EMAIL}`, and Caddy cannot parse that line when it is empty, so the proxy will not start at all — with an error naming the Caddyfile, not this setting. |
 
 DDNS credentials go in `ddns/ddclient.conf`, not here.
 
-- [Configure DDNS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/DDNS) — required
-- [Email Providers](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Email-Providers) — free SMTP relays
-- [Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup) — what `BACKUP` accepts
+- [Configure DDNS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/DDNS) — required on this path
 
 Restrict it, since it holds the admin token and backup encryption key:
 
@@ -246,6 +320,36 @@ chmod 600 .env
 ```
 docker-compose up -d
 ```
+
+Check you got the stack you meant. On the tunnel path this lists three services;
+on the Caddy path, six:
+
+```
+docker-compose config --services
+```
+
+## Tunnel path
+
+Watch `cloudflared` register with Cloudflare:
+
+```
+docker-compose logs -f cloudflared
+```
+
+Connections to Cloudflare's edge mean it is up. Then visit your `DOMAIN`. The
+certificate is Cloudflare's, so there is nothing to negotiate and nothing to
+wait for.
+
+Confirm from outside that the instance itself is unreachable — this is the point
+of the tunnel, and it is worth seeing for yourself:
+
+```
+curl -m 10 http://$(gcloud compute instances describe $INSTANCE --zone $ZONE --format='value(networkInterfaces[0].accessConfigs[0].natIP)')/
+```
+
+That should time out.
+
+## Caddy path
 
 Watch Caddy negotiate a Let's Encrypt certificate:
 
