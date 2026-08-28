@@ -63,6 +63,10 @@ To decrypt an encrypted backup (.aes256), first decrypt using openssl:
 
 `openssl enc -d -aes256 -salt -pbkdf2 -pass pass:<password> -in $FILE.tar.gz.aes256 -out $FILE.tar.gz`
 
+> **Lost the whole data disk?** Restoring a backup is only part of it — you also
+> need a deployment to restore into and a disk to put it on. See
+> [If the data disk itself is lost](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS#if-the-data-disk-itself-is-lost).
+
 # Backup Restore
 
 Restore overwrites `bitwarden/db.sqlite3` in place. **Stop the vault first** —

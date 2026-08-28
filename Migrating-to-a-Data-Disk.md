@@ -122,8 +122,14 @@ Do not walk away here. The script stops and asks before anything irreversible,
 and it will sit at a prompt indefinitely.
 
 **Every prompt defaults to no.** They all read `[y/N]`, in both scripts, so
-pressing Enter takes the safe answer and aborts the run. To continue you have to
-type `y`.
+pressing Enter aborts the run rather than continuing. To go on you have to type
+`y`.
+
+Aborting is harmless on a first migration — nothing has changed yet. It is *not*
+harmless when you are re-running this after losing a data disk: declining
+`Replace the user-data metadata?` there leaves the instance still configured to
+mount the disk that is gone. See
+[Recovering a lost data disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS#if-the-data-disk-itself-is-lost).
 
 Which prompts you see depends on your deployment, so this is not an exhaustive
 list. On a normal run expect:

@@ -433,7 +433,8 @@ Log in and confirm your entries and attachments.
 
 ### 6. Adopt the restored deployment
 
-**`~/bwgc-restore` is now your vault. Do not delete it.**
+`~/bwgc-restore` is your vault now. Nothing below deletes it until Step 7 has
+moved its contents onto a data disk.
 
 Point the convenience path at it:
 
@@ -441,8 +442,9 @@ Point the convenience path at it:
 sudo rm -rf ~/bitwarden_gcloud && ln -s ~/bwgc-restore ~/bitwarden_gcloud
 ```
 
-Then remove what the *old* deployment left behind — its network and cert volume
-survive independently of the directory that is gone:
+That acts on the symlink, not on what it pointed at. Then remove what the *old*
+deployment left behind — its network and cert volume outlive the directory that
+is gone:
 
 ```
 docker network rm bitwarden_gcloud_default 2>/dev/null
@@ -451,18 +453,53 @@ docker volume rm bitwarden_gcloud_caddycerts 2>/dev/null
 
 ### 7. Get back onto a data disk
 
-You are running from the boot disk now, which is what the migration exists to
-avoid, and `bwgc.service` is still pointed at `/mnt/disks/bwgc` and stopped.
-Create a replacement disk and migrate onto it exactly as you did the first time:
+You are running from the boot disk, which is what the migration exists to avoid.
+
+**Leave the instance shell first.** The commands below are `gcloud`, and
+Container-Optimized OS does not ship it — this is a Cloud Shell step, and
+`INSTANCE` and `ZONE` only exist there:
 
 ```
-gcloud compute disks create bwgc-data --size 15GB --type pd-standard --zone $ZONE
-gcloud compute instances attach-disk $INSTANCE --disk bwgc-data --device-name bwgc-data --zone $ZONE
+exit
 ```
 
-Then follow [Migrating to a Data Disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk)
-again. It reads the deployment from `~/bitwarden_gcloud`, which now points at
-your restored copy, and it will re-enable the units when it writes the metadata.
+Create a replacement disk. Use **the name you used before**, which the migration
+page's `--disk-name` documents and which defaults to `bwgc-data`. If the old disk
+still exists — a detach rather than a deletion — either reattach that one instead
+of creating anything, or pick a new name and use it consistently below:
+
+```
+export DATA_DISK=bwgc-data
+gcloud compute disks create $DATA_DISK --size 15GB --type pd-standard --zone $ZONE
+gcloud compute instances attach-disk $INSTANCE --disk $DATA_DISK --device-name $DATA_DISK --zone $ZONE
+```
+
+Then run the migration again, passing that name:
+
+```
+./migrate-to-data-disk.sh --instance $INSTANCE --zone $ZONE --disk-name $DATA_DISK
+```
+
+It reads the deployment from `~/bitwarden_gcloud`, which now points at your
+restored copy.
+
+> **One prompt on this path is not optional.** Because the instance already has
+> metadata naming the disk you lost, the script asks
+> `Replace the user-data metadata? [y/N]` and shows a diff. **Answer `y`.**
+> Declining aborts the run and leaves the instance still configured to mount the
+> disk that is gone, so the next reboot comes up with no vault. This prompt does
+> not appear on a first migration.
+
+### 8. Clean up the restore directory
+
+Only once Step 7 has finished and you have confirmed the vault works from
+`/mnt/disks/bwgc`. `~/bwgc-restore` is now a stale copy, and leaving it there
+blocks a future recovery, whose first command clones into that same path:
+
+```
+docker volume rm bwgc-restore_caddycerts 2>/dev/null
+sudo rm -rf ~/bwgc-restore
+```
 
 ---
 
