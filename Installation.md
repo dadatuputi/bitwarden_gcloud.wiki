@@ -1,6 +1,6 @@
 Bitwarden self-hosted on Google Cloud's Always Free `e2-micro` instance.
 
-> The result is free **unless** you exceed 1 GB of egress per month, or send egress to China or Australia. Choosing a region near you is the main thing that avoids that.
+> The result is free **unless** you exceed 1 GB of egress per month, or send egress to China, Hong Kong or Australia, which is what `COUNTRIES` in `.env` blocks by default. Choosing a region near you is the main thing that avoids that.
 
 This was originally discussed [here](https://bradford.la/2020/self-host-bitwarden-on-google-cloud).
 
@@ -8,11 +8,13 @@ This was originally discussed [here](https://bradford.la/2020/self-host-bitwarde
 
 # Step 0. Prerequisites
 
-- A Google Cloud account with billing enabled — the Always Free tier still requires it
+- A Google Cloud account with billing enabled. The Always Free tier still requires it
 - A domain name
-- A free Cloudflare account with that domain on it, for the default path below
+- A free Cloudflare account with that domain on it, and
+  [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)
+  installed on your own machine. Both are for the default path below.
 - An SMTP relay, so the vault can send invitations and password hints and the
-  backup can tell you when it fails — see
+  backup can tell you when it fails. See
   [Email Providers](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Email-Providers)
 
 > Already running on an f1-micro from before August 2021? See [f1-micro to e2-micro Migration](https://github.com/dadatuputi/bitwarden_gcloud/wiki/f1%E2%80%90micro-to-e2%E2%80%90micro-Migration) first.
@@ -23,14 +25,25 @@ This was originally discussed [here](https://bradford.la/2020/self-host-bitwarde
 
 Two ways, and the choice changes four of the steps below. Pick before you start.
 
-**Cloudflare Tunnel — the default.** `cloudflared` makes an outbound connection
-to Cloudflare, which serves your hostname. The instance opens no ports, needs no
-firewall rules, issues no certificate and has no DNS record of its own. Three
-containers instead of six.
+A tunnel means the instance dials out to Cloudflare, and Cloudflare answers for
+your hostname. Nothing on the internet reaches the instance directly.
 
-**Caddy — the original.** Caddy runs on the instance, gets a Let's Encrypt
-certificate and serves on ports 80 and 443. You keep a DNS record pointed at the
-instance, and DDNS to update it when the address changes.
+Caddy means the instance answers for your hostname itself. It has to be
+reachable from the internet, hold its own certificate, and keep a DNS record
+pointed at it.
+
+What that means for you:
+
+| | Tunnel (default) | Caddy |
+|---|---|---|
+| Software on your own machine | `cloudflared`, installed once | none |
+| Account you must hold | Cloudflare | your DNS provider |
+| Largest file you can store in the vault | 100 MB | no limit |
+| When Google gives the instance a new address | nothing happens | the vault is unreachable until DDNS updates the record |
+| Who can read your traffic in transit | Cloudflare, at its edge | nobody but you |
+| Containers on a 1 GB instance | 3 | 6 |
+
+In technical terms:
 
 | | Tunnel | Caddy |
 |---|---|---|
@@ -39,14 +52,12 @@ instance, and DDNS to update it when the address changes.
 | Certificate | Cloudflare's | Let's Encrypt, on the instance |
 | DNS | a CNAME the tunnel creates | an A record you keep updated |
 | Who terminates TLS | Cloudflare | you |
-| Attachment size limit | 100 MB, Cloudflare's free plan | none |
 | Extra containers | `cloudflared` | `proxy`, `ddns`, `countryblock`, `fail2ban` |
 
-The trade worth understanding: on the tunnel path Cloudflare decrypts your
-traffic at its edge. Bitwarden encrypts vault contents on your device before
-sending them, so what Cloudflare can see is metadata and authentication traffic,
-not your passwords. If you would rather nobody sit in that position, take the
-Caddy path — it is fully supported, not a legacy fallback.
+On the tunnel path Cloudflare decrypts your traffic at its edge. Bitwarden
+encrypts vault contents on your device before sending them, so what Cloudflare
+can see is metadata and authentication traffic, not your passwords. If you would
+rather nobody sit in that position, take the Caddy path. It is fully supported.
 
 Steps 0 to 4, 7, 8 and 11 are the same either way. Steps 5, 6, 9 and 10 differ,
 and say so where they do.
@@ -60,7 +71,7 @@ Already running on Caddy and want to move? See
 
 Follow Steps 1 and 2 of [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup): open Cloud Shell and select your project.
 
-Stop there and come back — the remaining steps on that page point at an existing instance, and you do not have one yet.
+Stop there and come back. The remaining steps on that page point at an existing instance, and you do not have one yet.
 
 ---
 
@@ -78,7 +89,7 @@ Pick whichever of the three is nearest you. The
 [Region Picker](https://cloud.withgoogle.com/region-picker/) helps, but the free
 tier constrains the choice to those three.
 
-> Running outside the free regions is supported and works identically — you are
+> Running outside the free regions is supported and works identically. You are
 > simply paying for the instance. Everything below is unchanged apart from the
 > zone.
 
@@ -114,14 +125,14 @@ echo "$COS_FAMILY"
 # Step 4. Prepare the disk layout
 
 The vault goes on its own persistent disk, separate from the OS. That is what
-makes future OS upgrades a disk reattach rather than a data migration — see
+makes future OS upgrades a disk reattach rather than a data migration. See
 [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS).
 
 Container-Optimized OS mounts `/etc` on tmpfs, so a mount written to
 `/etc/fstab` or `/etc/systemd/system` disappears at the next reboot. The mount
 is declared in cloud-init instead, which reapplies on every boot.
 
-Download the scripts — [Cloud Shell Setup, Step 5](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup#step-5-download-the-scripts) — then generate the configuration:
+Download the scripts ([Cloud Shell Setup, Step 5](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup#step-5-download-the-scripts)), then generate the configuration:
 
 ```
 cd ~/bwgc
@@ -161,7 +172,7 @@ gcloud compute instances create $INSTANCE --zone $ZONE --machine-type e2-micro -
 
 That is the tunnel path: no ingress tags, so nothing reaches the instance.
 
-**Caddy path** — add the tags, which is what opens 80 and 443:
+On the Caddy path, add the tags. That is what opens 80 and 443:
 
 ```
 gcloud compute instances create $INSTANCE --zone $ZONE --machine-type e2-micro --image-project cos-cloud --image-family $COS_FAMILY --boot-disk-size 10GB --boot-disk-type pd-standard --disk name=bwgc-data,device-name=bwgc-data,mode=rw,boot=no --metadata-from-file user-data=cloud-config.yaml --scopes compute-ro --tags http-server,https-server
@@ -199,12 +210,25 @@ gcloud compute disks list
 > nothing needs to reach the instance and no rule should exist. Go to Step 7.
 
 Vaultwarden serves only over HTTPS, but port 80 is needed for Let's Encrypt
-challenges:
+challenges.
+
+A default Google Cloud project already allows 80 and 443 to these tags. Check
+before creating anything:
+
+```
+gcloud compute firewall-rules list --filter="name~'default-allow-http'"
+```
+
+Two rules listed means your project has them and you can go to Step 7. Nothing
+listed means they were removed, or the project was created without them. Create
+replacements:
 
 ```
 gcloud compute firewall-rules create bitwarden-http-ingress --action allow --target-tags http-server --rules tcp:80
 gcloud compute firewall-rules create bitwarden-https-ingress --action allow --target-tags https-server --rules tcp:443
 ```
+
+Confirm with `gcloud compute firewall-rules list --filter='name~bitwarden'`.
 
 ---
 
@@ -215,6 +239,19 @@ Connect to the instance:
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE
 ```
+
+> **This erases the disk, and `-F` does not ask.** Run it only on a disk you
+> just created in Step 5. If you are repeating this page after a failure, your
+> data disk may already hold your vault: deleting an instance never deletes it.
+> Check first:
+>
+> ```
+> sudo blkid /dev/disk/by-id/google-bwgc-data
+> ```
+>
+> No output means the disk is blank and you can format it. Output naming a
+> filesystem means your vault is on there. Skip the `mkfs` line and run only the
+> `mkdir`, `mount` and `chown` below.
 
 The disk is attached but blank. Format it once:
 
@@ -261,7 +298,7 @@ docker-compose version
 Docker Compose version v5.4.0
 ```
 
-The exact version will differ — compose comes from the `docker:cli` image, which
+The exact version will differ. Compose comes from the `docker:cli` image, which
 moves. Any version printing here means the shim works.
 
 ---
@@ -274,15 +311,16 @@ nano .env
 ```
 
 The file is self-documenting, but note that several of these ship commented
-out — you are uncommenting and filling in, not just filling in. These are
+out, so you are uncommenting and filling in, not just filling in. These are
 required on **both** paths:
 
 | Setting | Why |
 |---|---|
 | `DOMAIN` | The hostname the vault is served on. |
 | `BACKUP` | Turns backups on. `local` is enough. The maintenance scripts back up before they move or replace anything. |
-| `BACKUP_ENCRYPTION_KEY` | Encrypts those backups. Optional, but without it the archive is a plain `tar.gz` — see [Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup). |
+| `BACKUP_ENCRYPTION_KEY` | Encrypts those backups. Optional, but without it the archive is a plain `tar.gz`. See [Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup). |
 | `SMTP_*` | Vaultwarden sends invitations, password hints and new-device alerts; the backup container sends failure notices and the weekly status check. See [Email Providers](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Email-Providers). |
+| `SIGNUPS_ALLOWED` | Ships `true` so you can create your own account. Anyone who reaches your hostname can also create one, so you close it in Step 11 once yours exists. |
 
 ## Tunnel path
 
@@ -292,7 +330,7 @@ Run these four **on your own machine**, not in Cloud Shell and not on the
 instance: `cloudflared tunnel login` opens a browser. You will need
 [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)
 installed. The login is a browser step, once, like `gcloud auth login`. The
-token the last command prints is what you carry back — copy it, and paste it
+token the last command prints is what you carry back. Copy it, and paste it
 into `.env` on the instance:
 
 ```
@@ -302,7 +340,12 @@ cloudflared tunnel route dns bitwarden vault.example.com
 cloudflared tunnel token bitwarden
 ```
 
-`tunnel route dns` creates the CNAME for you — there is no DNS record to manage
+Replace `vault.example.com` with your own hostname. It must be character for
+character the same as `DOMAIN` in `.env`: the tunnel routes that hostname and
+Vaultwarden expects to be served on it. If they differ, `cloudflared` connects,
+the logs look healthy, and the vault does not load.
+
+`tunnel route dns` creates the CNAME for you. There is no DNS record to manage
 by hand and no DDNS. Put the token, and the line that selects the tunnel, in
 `.env`:
 
@@ -316,15 +359,37 @@ stack, whatever else is set.
 
 ## Caddy path
 
+Create the DNS record first. Caddy cannot get a certificate until your hostname
+resolves to the instance, and every failed challenge counts against Let's
+Encrypt's rate limit.
+
+Get the instance's external address, from Cloud Shell:
+
+```
+gcloud compute instances describe $INSTANCE --zone $ZONE --format='value(networkInterfaces[0].accessConfigs[0].natIP)'
+```
+
+In your DNS provider, create an A record for the hostname you put in `DOMAIN`,
+pointing at that address. Confirm it resolves before Step 10:
+
+```
+dig +short vault.example.com
+```
+
+That address is ephemeral. Google issues a new one whenever the instance is
+fully shut down, and the vault stays unreachable until the record catches up.
+DDNS is what updates the record for you, which is why it is required on this
+path and not optional.
+
 One more required setting:
 
 | Setting | Why |
 |---|---|
-| `EMAIL` | Caddy's Let's Encrypt contact. The Caddyfile has `tls {$EMAIL}`, and Caddy cannot parse that line when it is empty, so the proxy will not start at all — with an error naming the Caddyfile, not this setting. |
+| `EMAIL` | Caddy's Let's Encrypt contact. The Caddyfile has `tls {$EMAIL}`, and Caddy cannot parse that line when it is empty, so the proxy will not start at all, with an error naming the Caddyfile rather than this setting. |
 
 DDNS credentials go in `ddns/ddclient.conf`, not here.
 
-- [Configure DDNS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/DDNS) — required on this path
+- [Configure DDNS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/DDNS), required on this path
 
 ## Both paths
 
@@ -344,7 +409,7 @@ docker-compose up -d
 ```
 
 If this fails with `Conflict. The container name "/proxy" is already in use`,
-cloud-init got there first — it starts the stack itself once a deployment
+cloud-init got there first. It starts the stack itself once a deployment
 exists, and on a fast run you can arrive during that. Run the same command again
 and it completes.
 
@@ -367,10 +432,9 @@ Connections to Cloudflare's edge mean it is up. Then visit your `DOMAIN`. The
 certificate is Cloudflare's, so there is nothing to negotiate and nothing to
 wait for.
 
-Confirm from outside that the instance itself is unreachable — this is the point
-of the tunnel, and it is worth seeing for yourself.
+Confirm from outside that the instance itself is unreachable.
 
-**Back in Cloud Shell**, not on the instance: this needs `gcloud`, which
+Run this back in Cloud Shell, not on the instance. It needs `gcloud`, which
 Container-Optimized OS does not ship, and `$INSTANCE` and `$ZONE`, which only
 exist in your Cloud Shell session. `exit` first if you are still connected:
 
@@ -378,7 +442,17 @@ exist in your Cloud Shell session. `exit` first if you are still connected:
 curl -m 10 http://$(gcloud compute instances describe $INSTANCE --zone $ZONE --format='value(networkInterfaces[0].accessConfigs[0].natIP)')/
 ```
 
-That should time out.
+That should time out, or report `Connection refused`. Either means nothing is
+listening.
+
+If it returns a page or any HTTP status, the instance is serving directly, which
+it should not be on this path. Check its tags:
+
+```
+gcloud compute instances describe $INSTANCE --zone $ZONE --format='value(tags.items)'
+```
+
+Remove `http-server` and `https-server` if they are listed.
 
 ## Caddy path
 
@@ -393,22 +467,40 @@ place to look.
 
 ---
 
-# Step 11. Turn on the things that tell you when something breaks
+# Step 11. Close registration and confirm your alerts
+
+Your vault is now reachable by anyone who knows the hostname, and
+`SIGNUPS_ALLOWED` ships `true` so that you could create your own account.
+
+Create your account now, in a browser at your `DOMAIN`. Then close registration
+so nobody else can. On the instance, in the deployment directory:
+
+```
+nano .env          # set SIGNUPS_ALLOWED=false
+docker-compose up -d
+```
+
+Confirm it took effect by loading your `DOMAIN` in a private window: the create
+account option should be gone. You can still invite people from inside the
+vault.
+
+## Failure alerts
 
 Two failures in this stack are silent by default: a backup that stops running,
 and an OS milestone that leaves support. Both are checked weekly and e-mailed to
-you, using the SMTP settings already in `.env`.
+you, using the SMTP settings already in `.env`. Both are already configured, so
+this is a confirmation rather than a change.
 
-- [Configure Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup) — how the backup runs and what it contains
+- [Configure Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup), covering how the backup runs and what it contains
 
 `.env.template` already ships `BACKUP_SCHEDULE=0 0 * * *` and
 `BACKUP_EMAIL_NOTIFY=true` uncommented, so this is a confirmation rather than a
 change. Check both, along with `BACKUP_EMAIL_TO`, in the `.env` you wrote in
-Step 9 — the same job reports when a backup has not run and when your OS
+Step 9. The same job reports when a backup has not run and when your OS
 milestone leaves support.
 
 The OS update timer, which reboots into staged updates within your milestone, is
-**already installed** — it is part of the `user-data` you attached in Step 5.
+already installed: it is part of the `user-data` you attached in Step 5.
 Confirm rather than install:
 
 ```
@@ -419,7 +511,7 @@ You should see a next run time.
 
 `utilities/install-cos-update-reboot.sh` exists for adding the timer to a
 deployment built before this page attached it. That script prints a cloud-config
-and the command to apply it, and it runs from Cloud Shell — never on the
+and the command to apply it, and it runs from Cloud Shell, never on the
 instance, where nothing it writes would survive a reboot.
 
 That prints a cloud-config and the command to apply it. See

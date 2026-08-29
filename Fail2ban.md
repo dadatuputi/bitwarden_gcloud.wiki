@@ -1,3 +1,5 @@
+> **Caddy path only.** This container does not run on the Cloudflare Tunnel path, which is the default for new installs. On that path the settings on this page have no effect. See [Switching to a Cloudflare Tunnel](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Switching-to-a-Cloudflare-Tunnel#fail2ban) for what replaces it.
+
 `fail2ban` stops brute-force attempts at your vault. To configure how long a ban is and how many attempts will trigger a ban, edit `fail2ban/jail.d/jail.local`:
 
 ```conf
@@ -17,7 +19,9 @@ If you want to enable e-mail alerts for bans, you must:
 
 Two constraints are worth knowing before you add a jail to `jail.local`.
 
-**One bad jail takes down all of them.** fail2ban does not skip a jail it cannot initialize — it aborts the server. A single misconfigured jail leaves the `bitwarden` and `bitwarden-admin` jails inactive too, so the vault runs with no brute-force protection. The container reports `Restarting (255)` and the reason appears only in `docker logs fail2ban`. Check after any change:
+### Jail initialization failures
+
+fail2ban does not skip a jail it cannot initialize. It aborts the server. A single misconfigured jail leaves the `bitwarden` and `bitwarden-admin` jails inactive too, so the vault runs with no brute-force protection. The container reports `Restarting (255)` and the reason appears only in `docker logs fail2ban`. Check after any change:
 
 ```
 docker exec fail2ban fail2ban-client status

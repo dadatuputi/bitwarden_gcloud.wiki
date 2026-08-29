@@ -4,7 +4,20 @@ The containers come back afterwards, but what brings them back depends on the de
 
 # Install
 
-Run from [Cloud Shell](https://shell.cloud.google.com/), not on the instance.
+> **Check before installing.** Deployments built with the current
+> [Installation](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation)
+> page already have this timer: it is part of the `user-data` attached when the
+> instance was created. Confirm first:
+>
+> ```
+> gcloud compute ssh $INSTANCE --zone $ZONE --command 'systemctl list-timers cos-update-reboot.timer --no-pager'
+> ```
+>
+> A next run time means you have it and the rest of this page is reference only.
+
+Set `INSTANCE` and `ZONE` and download the scripts first, in
+[Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup),
+Steps 3 and 5. Everything on this page runs there, not on the instance.
 
 ```
 cd ~/bwgc
@@ -18,14 +31,27 @@ not. See [Instance Metadata](https://github.com/dadatuputi/bitwarden_gcloud/wiki
 
 Apply what it printed:
 
+The script writes the cloud-config to a temporary file and prints its path. Use
+the path it printed, not a fixed one:
+
 ```
-gcloud compute instances add-metadata $INSTANCE --zone $ZONE --metadata-from-file user-data=/tmp/cloud-config.yaml
+gcloud compute instances add-metadata $INSTANCE --zone $ZONE --metadata-from-file user-data=<the path the script printed>
+```
+
+The new metadata takes effect at the next boot. `reset` is a hard power cycle
+rather than a clean shutdown, so stop the stack first:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo systemctl stop bwgc-supervise.timer bwgc.service 2>/dev/null; sync'
 gcloud compute instances reset $INSTANCE --zone $ZONE
 ```
 
-> If you already have `user-data` metadata — you do, if you followed
+`reset` is used here rather than `stop` then `start` because stopping the
+instance releases its ephemeral external address.
+
+> If you already have `user-data` metadata (you do, if you followed
 > [Installation](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation)
-> or [Migrating to a Data Disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk) —
+> or [Migrating to a Data Disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk)),
 > the generated file already contains both the disk mount and the timer.
 > Replacing the metadata is correct. Save the current value first if you have
 > hand-edited it:
@@ -72,7 +98,7 @@ stops shipping builds the timer correctly finds nothing forever.
 
 Changing milestone is [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS).
 
-The two are complements. Install the timer regardless; it is what keeps you
+Install the timer regardless. It is what keeps you
 current between rebuilds.
 
 # The older script
@@ -81,7 +107,7 @@ current between rebuilds.
 --block_until_reboot_is_needed` and then calls `shutdown -r`. Instances
 configured through GCE `startup-script` metadata still run it at every boot.
 
-It works. It is worth replacing anyway:
+Four reasons to replace it:
 
 - It holds a blocking process for the life of the boot, so its state is
   invisible unless you look for it in `ps`.

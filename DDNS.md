@@ -1,6 +1,8 @@
 # Configuring DDNS
 
-_DDNS is optional in the sense that you can manually set your DNS record to your ephemeral address. Keep in mind that your machine will change IP every time it's fully shut down. Furthermore, LetsEncrypt has a problem with some DDNS providers, so having a real DNS provider like Cloudflare, etc, may be necessary._
+> **Caddy path only.** On the Cloudflare Tunnel path there is no A record to update: `cloudflared tunnel route dns` creates a CNAME that Cloudflare manages, and the `ddns` container does not run.
+
+_DDNS is required on the Caddy path. You can set the DNS record by hand instead, but the address changes every time the instance is fully shut down, and the vault stays unreachable until the record catches up. Keep in mind that your machine will change IP every time it's fully shut down. Furthermore, LetsEncrypt has a problem with some DDNS providers, so having a real DNS provider like Cloudflare, etc, may be necessary._
 
 Dynamic DNS is supported using [ddclient](https://github.com/ddclient/ddclient) through the [ddclient docker container](https://github.com/linuxserver/docker-ddclient). The ddclient container provides a configuration file at `ddns/ddclient.conf` that you must edit to work with your particular DNS provider. Their [GitHub repo here](https://github.com/ddclient/ddclient) contains documentation on configuring ddclient and the ddclient.conf file.
 

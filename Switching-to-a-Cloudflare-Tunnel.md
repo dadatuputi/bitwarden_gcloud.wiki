@@ -1,20 +1,38 @@
-Moving an existing Caddy deployment onto a Cloudflare Tunnel. Your vault data is not touched: this changes how traffic reaches the instance, nothing else.
+Moving an existing Caddy deployment onto a Cloudflare Tunnel. Your vault data is not touched. This changes how traffic reaches the instance, and nothing else.
 
-Afterwards the instance opens no ports, holds no certificate, and has no DNS record of its own. Four containers stop running — `proxy`, `ddns`, `countryblock` and `fail2ban` — because a tunnel gives each of them nothing to do.
+Afterwards the instance opens no ports, holds no certificate, and has no DNS record of its own. Four containers stop running: `proxy`, `ddns`, `countryblock` and `fail2ban`. A tunnel gives each of them nothing to do.
 
-**You do not have to do this.** The Caddy path is fully supported and is not going away. Read [How your vault is reached](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation#how-your-vault-is-reached) first, in particular that Cloudflare terminates TLS at its edge on this path.
+Your vault is unreachable while you work. It goes down when you stop the stack and comes back when the tunnel is serving, normally under ten minutes. Do not start this while someone else is mid-session.
+
+You do not have to do this at all. The Caddy path is fully supported. Read [How your vault is reached](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation#how-your-vault-is-reached) first, in particular that Cloudflare terminates TLS at its edge on this path.
 
 ---
 
 # Before you start
 
-- A free Cloudflare account with your domain on it
-- [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) installed on your own machine
-- Your deployment already pulled from `master`, so it has `docker-compose.tunnel.yml`:
+You need three things.
 
-  ```
-  gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)" && git pull && ls docker-compose.tunnel.yml'
-  ```
+## A Cloud Shell session
+
+With `INSTANCE` and `ZONE` exported. Every `gcloud` command on this page runs there. If you do not have one, or it has timed out, work through [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup) and come back. Check with:
+
+```
+echo "$INSTANCE $ZONE"
+```
+
+Two values means you are set up. A blank line means re-run Step 3 of that page.
+
+## A Cloudflare account and cloudflared
+
+A free account with your domain on it, and [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) installed on your own machine. Cloud Shell does not have `cloudflared`, so Steps 1 and 4 run on your own machine and you carry the token across. You can install it into Cloud Shell instead if you would rather stay in one place.
+
+## The tunnel overlay file
+
+Your deployment pulled from `master`, so it has `docker-compose.tunnel.yml`:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)" && git pull && ls docker-compose.tunnel.yml'
+```
 
 Pulling that file changes nothing on its own. The tunnel is selected by one line in `.env`, and until you add it your deployment runs exactly as it does today.
 
@@ -30,31 +48,17 @@ cloudflared tunnel create bitwarden
 cloudflared tunnel token bitwarden
 ```
 
-Keep that token. It is the tunnel's credential.
+Keep that token. It is the tunnel's credential, and Step 3 needs it. Have it in hand before you go on, because the vault is down from Step 2 until Step 4.
 
 ---
 
-# Step 2. Point the hostname at the tunnel
+# Step 2. Stop the current stack
 
-This replaces the A record your DDNS has been maintaining, with a CNAME Cloudflare manages:
+Order matters here. Stop the stack before you change `.env`, not after.
 
-```
-cloudflared tunnel route dns bitwarden vault.example.com
-```
+Step 3 adds one line to `.env` that tells compose to read a second file, `docker-compose.tunnel.yml`, which switches off `proxy`, `ddns`, `countryblock` and `fail2ban`. From that moment compose no longer knows those four containers exist, so `docker-compose down` will not stop them. Get it backwards and you are left with four running containers you believe are gone.
 
-Use the same hostname you are already serving on, so your clients need no changes.
-
----
-
-# Step 3. Stop the current stack first
-
-Order matters here, and getting it backwards leaves four containers running that
-you will think are stopped. Compose only stops what the file set it is reading
-selects, so `down` has to run **before** `.env` names the tunnel overlay —
-afterwards, those four services are deselected and `down` skips them.
-
-Connect, and go to the deployment. It is on the data disk if you have migrated,
-and in your home directory if you have not:
+Connect, and go to the deployment. It is on the data disk if you have migrated, and in your home directory if you have not:
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE
@@ -62,43 +66,38 @@ cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | he
 pwd
 ```
 
-First stop the supervisor. `bwgc-supervise.timer` runs `compose up -d` every
-five minutes, so without this it puts the whole stack back while you are part
-way through — and you will be looking at the token on your other machine when it
-happens:
+If `pwd` printed a path under `/mnt/disks/bwgc`, stop the supervisor first. `bwgc-supervise.timer` runs `compose up -d` every five minutes, so without this it puts the whole stack back while you are part way through:
 
 ```
 sudo systemctl stop bwgc-supervise.timer bwgc.service
 ```
+
+If `pwd` printed a path under your home directory, you have not migrated to a data disk. Skip that command: those units only exist on a migrated deployment, and you would get `Unit bwgc-supervise.timer not loaded`. Docker's own restart policy brings containers back instead, and `docker-compose down` stops that too.
 
 Now stop everything, while `.env` still describes the stack you are running:
 
 ```
 . ~/.bwgc-compose.sh
 docker-compose down
-```
-
-Confirm nothing is left:
-
-```
 docker ps
 ```
 
-That should list no containers. If containers reappear on their own a few
-minutes later, the timer is still running — stop it and repeat.
+`. ~/.bwgc-compose.sh` is what defines `docker-compose`. Container-Optimized OS ships no compose binary. If that file is missing, run `sh utilities/install-alias.sh` from the deployment directory.
+
+`docker ps` should list no containers. If containers reappear on their own a few minutes later, the supervisor is still running.
 
 ---
 
-# Step 4. Switch it over
+# Step 3. Switch compose over and start the tunnel
 
-Only now add two lines to `.env`:
+Still on the instance. Add two lines to `.env`:
 
 ```
 COMPOSE_FILE=docker-compose.yml:docker-compose.tunnel.yml
 TUNNEL_TOKEN=<the token from Step 1>
 ```
 
-Check you are about to get what you expect — three services, not six:
+Check you are about to get what you expect, three services rather than six:
 
 ```
 docker-compose config --services
@@ -111,51 +110,60 @@ docker-compose up -d
 docker ps
 ```
 
-Three containers: `bitwarden`, `backup`, `cloudflared`.
+Three containers: `bitwarden`, `backup`, `cloudflared`. Four if you opted into `watchtower`.
 
-If you see six or seven, the Caddy services were running when `up -d` ran —
-either `down` came after the edit, or the supervisor restarted them in between.
-To recover, stop them directly rather than through compose, which can no longer
-see them:
+Confirm the tunnel has registered with Cloudflare before you move DNS:
+
+```
+docker-compose logs --tail 30 cloudflared
+```
+
+Lines about registered connections mean the tunnel is up. Your hostname still points at the instance at this stage, so the vault is still down. Step 4 is what brings it back.
+
+If `docker ps` shows more than three, the Caddy services were running when `up -d` ran. Stop them directly, since compose can no longer see them:
 
 ```
 docker rm -f proxy ddns countryblock fail2ban
 docker ps
 ```
 
-Three again. Do not remove `COMPOSE_FILE` to get compose to stop them: `down`
-would then read the base file set, which has no `cloudflared` in it, and leave
-the tunnel running.
+Do not remove `COMPOSE_FILE` to get compose to stop them. `down` would then read the base file set, which has no `cloudflared` in it, and leave the tunnel running.
+
+---
+
+# Step 4. Point the hostname at the tunnel
+
+On your own machine, where `cloudflared` is installed. This replaces the A record your DDNS has been maintaining with a CNAME Cloudflare manages:
+
+```
+cloudflared tunnel route dns --overwrite-dns bitwarden vault.example.com
+```
+
+Replace `vault.example.com` with your own hostname. It must be character for character the same as `DOMAIN` in `.env`: the tunnel routes that hostname and Vaultwarden expects to be served on it.
+
+`--overwrite-dns` is required. You already have an A record at that name, and without the flag the command refuses rather than replacing it.
 
 ---
 
 # Step 5. Confirm it works
 
-```
-docker-compose logs -f cloudflared
-```
+Load your vault in a browser and log in from a real client. That is the check that matters.
 
-Connections to Cloudflare's edge mean the tunnel is up. Then load your vault in a
-browser and log in from a real client.
-
-Now confirm the instance itself is unreachable, which is the point of the
-exercise. **Leave the instance first** — this needs `gcloud`, which the instance
-does not have, and `$INSTANCE` and `$ZONE`, which are empty there:
+Then confirm the instance itself is no longer serving. Leave the instance first: this needs `gcloud`, which the instance does not have, and `$INSTANCE` and `$ZONE`, which are empty there.
 
 ```
 exit
+```
+
+Back in Cloud Shell:
+
+```
 curl -m 10 http://$(gcloud compute instances describe $INSTANCE --zone $ZONE --format='value(networkInterfaces[0].accessConfigs[0].natIP)')/
 ```
 
-That should time out. If it answers instead, `docker ps` will show more than
-three containers: Caddy is still running and still holding port 80. Go back to
-Step 4.
+That should fail to connect. Both `Connection refused` and a timeout mean nothing is listening, and which one you get depends on whether the ingress tags are still in place.
 
-Removing the ingress tags also makes the symptom disappear, which is why it is
-worth checking the container count first — otherwise it is easy to conclude the
-tags were the cause and leave four containers running. With only the three
-tunnel containers, nothing listens on 80 at all and the tags cannot make the
-address answer on their own.
+If it returns a page, a redirect, or any HTTP status, Caddy is still running. Run `docker ps` before changing anything else: more than three containers means the Caddy services survived, and you should go back to Step 3. Do not remove the ingress tags to make the symptom go away, because that hides it and leaves four containers running.
 
 ---
 
@@ -184,16 +192,13 @@ gcloud compute addresses delete NAME --region ${ZONE%-*}
 
 Leave the instance's ephemeral external address alone. The tunnel dials out, and outbound traffic needs it.
 
-Finally, start the supervisor again — you stopped it in Step 3, and it is what
-restarts a container that stops on its own:
+Finally, start the supervisor again if you stopped it in Step 2. This runs against the instance from Cloud Shell:
 
 ```
-sudo systemctl start bwgc-supervise.timer
-systemctl is-active bwgc-supervise.timer
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo systemctl start bwgc-supervise.timer; systemctl is-active bwgc-supervise.timer'
 ```
 
-A reboot would re-enable it anyway, since cloud-init does that on every boot,
-but there is no reason to go unsupervised until then.
+A reboot would re-enable it anyway, since cloud-init does that on every boot, but there is no reason to go unsupervised until then.
 
 ---
 
@@ -201,41 +206,38 @@ but there is no reason to go unsupervised until then.
 
 | | Before | After |
 |---|---|---|
-| TLS | Let's Encrypt, renewed on the instance by Caddy | Cloudflare's, at their edge |
+| TLS | Let's Encrypt or ZeroSSL, obtained on the instance by Caddy | Cloudflare's, at their edge |
 | DNS | an A record, kept current by `ddns` | a CNAME, managed by Cloudflare |
 | Inbound | ports 80 and 443 open to the internet | nothing |
 | Failed-login bans | `fail2ban`, via iptables | Vaultwarden's own rate limiting |
 | Country blocking | `countryblock`, via iptables | Cloudflare WAF, if you want it |
 
-`EMAIL` is now unused — it was only ever Caddy's ACME contact. Your `SMTP_*` settings still matter: Vaultwarden sends invitations and password hints with them, and the backup container uses them for failure notices and the weekly status check.
+`EMAIL` is now unused. It was only ever Caddy's ACME contact. Your `SMTP_*` settings still matter: Vaultwarden sends invitations and password hints with them, and the backup container uses them for failure notices and the weekly status check.
 
-## About fail2ban
+## fail2ban
 
-Its bans were iptables rules. Traffic now arrives through the tunnel rather than the network stack, so those rules would match nothing — which is why the tunnel overlay stops the container rather than leaving it running and appearing to protect you.
+fail2ban's bans were iptables rules. No attacker packet now reaches this host's network stack, so the tunnel overlay stops the container rather than leaving it running and enforcing nothing.
 
-What replaces it, in order of how much they actually do:
+Vaultwarden's own rate limiting still applies and needs no configuration. It allows a burst of 10 login attempts and then about one a minute per IP, and 3 admin attempts then one per five minutes. The overlay sets `IP_HEADER=CF-Connecting-IP` so those limits count the real client rather than the tunnel container. Without it every request would look like one address and your users would rate-limit each other.
 
-**Vaultwarden's own rate limiting**, which is already on and needs no configuration. It allows a burst of 10 login attempts and then about one a minute per IP, and 3 admin attempts then one per five minutes. The overlay sets `IP_HEADER=CF-Connecting-IP` so those limits count the real client rather than the tunnel container — without it every request would look like one address and your users would rate-limit each other.
+What you lose is the long ban: five failures in six hours earning a multi-hour block. Vaultwarden's limiter is a leaky bucket that recovers, so an attacker at one attempt a minute is not stopped by it. Against a master password behind Bitwarden's key derivation that is not a meaningful threat, but it is a real difference.
 
-**A Cloudflare rate limiting rule** on the login path, if you want burst protection at the edge. Be aware of what the free plan gives you: one rule, a 10-second counting window and a 10-second block. That stops a flood; it does nothing about a slow grind.
+Two optional additions at the Cloudflare edge, neither required. Follow Cloudflare's own documentation for both:
 
-**Cloudflare Access** on `/admin`, which is the strongest option and the most work — it needs Zero Trust onboarding. No Bitwarden client ever touches `/admin`, so putting it behind Access costs you nothing at the client end.
-
-What you genuinely lose is the long ban: five failures in six hours earning a multi-hour block. Vaultwarden's limiter is a leaky bucket that recovers, so a patient attacker at one attempt a minute is not stopped by it. Against a master password behind Bitwarden's key derivation that is not a meaningful threat, but it is a real difference and worth knowing.
+- A [rate limiting rule](https://developers.cloudflare.com/waf/rate-limiting-rules/) on `/identity/connect/token`, the login endpoint. The free plan gives one rule, a 10 second counting window and a 10 second block, which stops a flood and does nothing about a slow grind.
+- [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/) on `/admin`. No Bitwarden client ever touches `/admin`, so putting it behind Access costs you nothing at the client end.
 
 ---
 
 # Going back to Caddy
 
-Undoing everything above: the tunnel stops, Caddy runs again, and your vault is
-served from the instance as it was before.
+Undoing everything above: the tunnel stops, Caddy runs again, and your vault is served from the instance as it was before.
 
-The same two rules as Steps 3 and 4 apply, in reverse. Stop the supervisor
-first, or it restarts the tunnel stack while you are working — Step 6 started it
-again, and it fires every five minutes. Then stop the stack **before** you
-remove the lines from `.env`, or `down` reads the base file set, finds no
-`cloudflared` in it, and leaves the tunnel running, still serving the hostname
-you believe you have just closed:
+The same two rules as Steps 2 and 3 apply, in reverse. Stop the supervisor first, then stop the stack **before** you remove the lines from `.env`. Remove them first and `down` reads the base file set, finds no `cloudflared` in it, and leaves the tunnel running, still serving the hostname you believe you have just closed.
+
+Delete the tunnel CNAME in the Cloudflare dashboard before you start, so `ddns` can put an A record back at that name.
+
+On the instance:
 
 ```
 cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)"
@@ -245,32 +247,49 @@ docker-compose down
 docker ps
 ```
 
-`docker ps` should list nothing. Then remove `COMPOSE_FILE` and `TUNNEL_TOKEN`
-from `.env` and bring the Caddy stack back:
+Skip the `systemctl` line if you never migrated to a data disk, as in Step 2.
+
+`docker ps` should list nothing. Now remove `COMPOSE_FILE` and `TUNNEL_TOKEN` from `.env`.
+
+Restore the ingress path before you bring Caddy up. Caddy cannot get a certificate until port 80 is reachable, and every failed challenge counts against Let's Encrypt's rate limit. From Cloud Shell:
+
+```
+gcloud compute instances add-tags $INSTANCE --zone $ZONE --tags http-server,https-server
+gcloud compute firewall-rules create bitwarden-http-ingress --allow tcp:80 --target-tags http-server
+gcloud compute firewall-rules create bitwarden-https-ingress --allow tcp:443 --target-tags https-server
+```
+
+Those two rules may already exist from your original install, in which case `create` reports that and you can carry on.
+
+Then, back on the instance:
 
 ```
 docker-compose up -d
 docker ps
 ```
 
-Six containers, including `proxy`, and no `cloudflared` in `docker ps -a` at all.
-If it is still listed, the supervisor restarted the tunnel stack before you ran
-`down`. Remove it directly, since compose can no longer see it:
+Six containers, including `proxy`, and no `cloudflared` in `docker ps -a` at all. If it is still listed, the supervisor restarted the tunnel stack before you ran `down`. Remove it directly, since compose can no longer see it:
 
 ```
 docker rm -f cloudflared
 ```
 
-Then start the supervisor again, so a container that stops on its own comes
-back:
+Confirm Caddy gets its certificate, which is the step that most often fails here:
+
+```
+docker-compose logs -f proxy
+```
+
+Then load your vault in a browser. Once it works, start the supervisor again:
 
 ```
 sudo systemctl start bwgc-supervise.timer
-systemctl is-active bwgc-supervise.timer
 ```
 
-You will also need the firewall rules and the ingress tags again, and a DNS
-record pointing at the instance, since the CNAME now points at a tunnel you are
-no longer running.
+You no longer need the tunnel itself. Delete it from your own machine when you are confident you are staying on Caddy:
+
+```
+cloudflared tunnel delete bitwarden
+```
 
 Nothing about your vault data depends on which path you are on.

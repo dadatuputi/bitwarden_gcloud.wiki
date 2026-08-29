@@ -1,6 +1,6 @@
 The scripts in this project write exactly one piece of instance metadata: a key named `user-data` holding a cloud-config document. Container-Optimized OS reads it on every boot and uses it to mount the data disk, bind the containers to that disk, and install the daily update-reboot timer. Nothing else in the deployment is stored in metadata.
 
-This page explains what is in that document and why. The installation and upgrade pages tell you when to apply it; they do not repeat what follows.
+Scope: what the `user-data` key contains, and why each part is there. [Installation](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation), [Migrating to a Data Disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk) and [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS) tell you when to apply it. This page does not repeat their steps.
 
 ## Why the configuration lives in metadata
 
@@ -48,7 +48,7 @@ Nine files, rewritten every boot because those under `/etc` would otherwise be l
 - `/etc/systemd/system/bwgc-supervise.service` and `.timer` run the supervisor every five minutes.
 - `/etc/systemd/system/cos-update-reboot.service` and `.timer` run the update check daily.
 
-Both units invoke their script through `/bin/sh` rather than executing it directly. `/var` is mounted `noexec` on Container-Optimized OS, so `ExecStart=/var/lib/bwgc/cos-update-reboot.sh` fails with `status=203/EXEC` even when the file is present and marked executable. Handing the path to an interpreter reads the file instead of executing it, which `noexec` permits.
+All three `.service` units hand their script to `/bin/sh` rather than putting the path in `ExecStart` directly. `/var` is mounted `noexec` on Container-Optimized OS, so `ExecStart=/var/lib/bwgc/cos-update-reboot.sh` fails with `status=203/EXEC` even when the file is present and marked executable. Handing the path to an interpreter reads the file instead of executing it, which `noexec` permits.
 
 ### runcmd
 
@@ -67,10 +67,10 @@ systemctl enable --now cos-update-reboot.timer
 
 Docker materialises a missing bind-mount source as a directory, which gives two failure modes:
 
-- Containers that bind a *file* — `backup` mounts `.env`, `proxy` mounts `caddy/Caddyfile` — fail to start, because a directory cannot be mounted onto a file. They exit 127 with `not a directory`.
+- Containers that bind a *file*, such as `backup` mounting `.env` or `proxy` mounting `caddy/Caddyfile`, fail to start, because a directory cannot be mounted onto a file. They fail to start, with `not a directory` in the daemon's error.
 - Containers that bind a *directory* start normally and read the empty directory on the boot disk instead of the vault. Nothing reports an error, so the vault appears to be up while serving nothing.
 
-The second is the dangerous one, and it is why the stack does not rely on Docker to start it.
+The second failure is silent, so the stack is not started by Docker.
 
 ### The restart policy decides who starts the stack
 
@@ -89,6 +89,8 @@ Only `no` keeps the daemon out of it. `docker-compose.yml` therefore reads its p
 restart: ${BWGC_RESTART_POLICY:-always}
 ```
 
+`backup` is the one exception, defaulting to `on-failure`. The table above shows that the daemon starts it either way.
+
 A deployment that never sets the variable keeps the behaviour it has always had. `migrate-to-data-disk.sh` sets `BWGC_RESTART_POLICY=no` in `.env` once the data disk exists, because from that point cloud-init owns startup.
 
 Do not set `BWGC_RESTART_POLICY=no` by hand on a deployment without this metadata. Nothing would start the stack at all.
@@ -104,7 +106,7 @@ compose up -d
 
 It tears down first rather than calling `up` alone. `up` leaves an already-running container alone, and Docker resolves a bind source when the container starts, so a container that came up on the wrong path stays there. COS enables `live-restore`, so restarting the daemon does not correct it either. Only recreating the container does.
 
-Because `no` gives up Docker's own crash recovery, `bwgc-supervise.timer` runs `compose up -d` every five minutes. That leaves running containers untouched and starts anything that has stopped. A crashed container is therefore back within five minutes rather than immediately, which is the cost of the trade.
+Because `no` gives up Docker's own crash recovery, `bwgc-supervise.timer` runs `compose up -d` every five minutes. That leaves running containers untouched and starts anything that has stopped. A crashed container is therefore back within five minutes rather than immediately.
 
 A boot now looks like this:
 
@@ -112,7 +114,7 @@ A boot now looks like this:
 21s  docker.service started, no containers
 30s  cloud-init mounts the data disk
 32s  bwgc.service starts the stack
-39s  all six containers up
+39s  the stack up (six containers on the Caddy path, three on a tunnel)
 ```
 
 ## Reading the metadata on a running instance

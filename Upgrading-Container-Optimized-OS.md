@@ -1,8 +1,8 @@
 A running Container-Optimized OS instance never moves to a newer milestone. Patches arrive within the milestone it was built on, and when that milestone stops shipping builds the instance stops receiving them. Moving milestones means building a new instance.
 
-`upgrade-cos.sh` does it. Run it in [Cloud Shell](https://shell.cloud.google.com/), which has `gcloud` installed and authenticated — Container-Optimized OS does not ship it.
+`upgrade-cos.sh` does it. Run it in [Cloud Shell](https://shell.cloud.google.com/), which has `gcloud` installed and authenticated. Container-Optimized OS does not ship it.
 
-> **Prerequisite.** Your vault must already be on its own persistent disk. If it is not, do [Migrating to a Data Disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk) first — once, then never again. Check with:
+> **Prerequisite.** Your vault must already be on its own persistent disk. If it is not, do [Migrating to a Data Disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk) first: once, then never again. Check with:
 >
 > ```
 > gcloud compute ssh $INSTANCE --zone $ZONE --command 'df -h /mnt/disks/bwgc'
@@ -30,7 +30,7 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'df -h /mnt/disks/bwgc'
 | Result | Go to |
 |---|---|
 | A filesystem is listed | **You are in the right place.** Continue below. |
-| `No such file or directory` | [Migrating to a Data Disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk) first — once, then never again. It ends by sending you back here. |
+| `No such file or directory` | [Migrating to a Data Disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk) first: once, then never again. It ends by sending you back here. |
 
 Instances built before this layout existed, or from the older Installation instructions, keep everything on the boot disk and need the migration once.
 
@@ -40,16 +40,20 @@ Instances built before this layout existed, or from the older Installation instr
 
 Work through [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup) first. It opens Cloud Shell, sets your project, exports `INSTANCE` and `ZONE`, records your backup encryption key, and downloads the scripts.
 
-Everything below assumes those are done. If your Cloud Shell has timed out since, re-export the two variables:
+Everything below assumes those are done. If your Cloud Shell has timed out since, go back to the script directory and re-export the two variables:
 
 ```
+cd ~/bwgc
 export INSTANCE=bitwarden
 export ZONE=us-central1-a
 ```
 
+The script downloads your backup into `bwgc-backups/` beside wherever you run
+it, so run it from `~/bwgc` and the paths on this page are correct.
+
 ---
 
-# Part 1 — Confirm you need this
+# Part 1. Confirm you need this
 
 ## Step 1. Find what your instance is running
 
@@ -135,7 +139,7 @@ This works because `gcloud compute images list` omits deprecated images unless a
 
 ---
 
-# Part 2 — Upgrade
+# Part 2. Upgrade
 
 ## Step 4. Start the upgrade
 
@@ -173,11 +177,11 @@ It is encrypted with BACKUP_ENCRYPTION_KEY from your .env. Without that key it
 is useless -- record it now.
 ```
 
-This is your rollback. It is encrypted with the key you recorded in [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup).
+This is your rollback. If the script reported that it is NOT encrypted, the file in `bwgc-backups/` is a readable copy of your vault: keep it off shared machines and delete it once the new instance is confirmed. Otherwise it is encrypted with the key you recorded in [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup).
 
 ## Step 7. Stay at the keyboard
 
-The script asks **two** questions, not one, and the second comes after your vault
+The script asks two questions on a normal run, and the second comes after your vault
 is already offline.
 
 | Prompt | When | What it means |
@@ -185,8 +189,15 @@ is already offline.
 | `Proceed?` | immediately | The plan from Step 5. Already answered. |
 | `Delete ... now, before the replacement exists?` | after the stack is stopped and the data disk detached | Destroys the old instance so only one boot disk exists at a time. Your data is on the detached disk and in the backup from Step 6. |
 
-Both read `[y/N]` and default to no, so both need a typed `y`. Between them the
-vault is down and the script waits indefinitely, so do not walk away here.
+| `Continue with no network tags?` | before anything is stopped | Your instance carries no `http-server` / `https-server` tags, so the replacement would serve only on localhost. Answer `n` and fix the tags first, unless you are on the tunnel path where no tags is correct. |
+
+Others appear depending on your deployment, including
+`Continue without a local copy?` and `Continue and let the external IP change?`.
+Read each one rather than assuming it is the delete prompt.
+
+All read `[y/N]` and default to no, so each needs a typed `y`. Between the first
+and the delete prompt the vault is down and the script waits indefinitely, so do
+not walk away here.
 
 Then it runs. The script stops the stack, detaches the data disk, **deletes the old instance**, then creates the replacement with the disk attached from first boot.
 
@@ -216,7 +227,7 @@ Use whatever milestone number the script reported.
 
 ---
 
-# Part 3 — Verify
+# Part 3. Verify
 
 ## Step 9. Check the instance
 
@@ -247,6 +258,15 @@ Jails should be listed. A count of `0` means fail2ban started but is protecting 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker exec backup ash /backup.sh local'
 ```
+
+Success is a new file in the backups directory. Confirm it:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'ls -lt /mnt/disks/bwgc/bitwarden_gcloud/bitwarden/backups/ | head -3'
+```
+
+The newest `bw_backup_` entry should carry today's timestamp and a non-zero
+size.
 
 ## Step 13. Check the vault from outside
 
@@ -283,7 +303,7 @@ x-frame-options: DENY
 
 ## Step 14. Log in from a real client
 
-**Do this before deleting anything.** A vault returning `200` is not the same as a vault with your data in it. Check entries and attachments.
+Do this before deleting anything. A vault returning `200` is not the same as a vault with your data in it. Check entries and attachments.
 
 ## Step 15. Look for anything still billing
 
@@ -293,7 +313,7 @@ gcloud compute addresses list --filter='status!=IN_USE'
 ```
 
 Any disk listed is unattached and still counts against your 30 GB. Any address
-listed is reserved but attached to nothing, which bills on its own — the upgrade
+listed is reserved but attached to nothing, which bills on its own. The upgrade
 reserves your external IP in Step 7 so the replacement keeps it, and that
 reservation outlives the instance. Delete what you do not need:
 
@@ -305,7 +325,7 @@ Take the name from the listing above rather than constructing it. The script
 names the reservation after the instance it *upgraded*, not the replacement, so
 after Step 8 redefined `INSTANCE` it no longer matches: upgrading `bitwarden`
 leaves `bitwarden-ip`, not `bitwarden-129-ip`. `${ZONE%-*}` is the zone without
-its trailing letter — `us-central1-a` becomes `us-central1`.
+its trailing letter, so `us-central1-a` becomes `us-central1`.
 
 On a successful upgrade both listings are usually empty, because the address is
 still attached to the new instance. Nothing to do is the normal outcome.
@@ -314,8 +334,8 @@ still attached to the new instance. Nothing to do is the normal outcome.
 
 # Rollback
 
-**If the new milestone misbehaves**, run the same swap against the previous
-family. Give the replacement an explicit name — by this point `$INSTANCE` is the
+If the new milestone misbehaves, run the same swap against the previous
+family. Give the replacement an explicit name. By this point `$INSTANCE` is the
 suffixed one, and without `--new-instance` you get names like
 `bitwarden-129-125`:
 
@@ -344,7 +364,7 @@ Three things are worth knowing first, because none is obvious:
   names and a new project cannot reuse them.
 - **The restore refuses unless it can confirm vaultwarden is stopped.** It
   cannot reach the Docker daemon from inside the container, so it needs
-  `RESTORE_FORCE=true` — which is only safe if vaultwarden really is stopped.
+  `RESTORE_FORCE=true`, which is only safe if vaultwarden really is stopped.
   The steps below keep it stopped.
 
 ### 1. Stop the old stack and free the container names
@@ -364,7 +384,7 @@ path that disk is already gone.
 ### 2. Send one archive up from Cloud Shell
 
 Step 6 downloaded it beside the scripts, not onto the instance. Pick the one you
-want rather than globbing — there is usually more than one:
+want rather than globbing. There is usually more than one:
 
 ```
 ls -t ~/bwgc/bwgc-backups/
@@ -373,12 +393,19 @@ gcloud compute scp ~/bwgc/bwgc-backups/bw_backup_YYYY-MM-DD-HHMMSS.tar.gz.aes256
 
 An unencrypted archive has no `.aes256` suffix. Use whichever name `ls` showed.
 That directory also holds `instance-<name>.json`, a configuration dump the
-upgrade saves — it is often the newest entry and it is not a backup.
+upgrade saves. It is often the newest entry, and it is not a backup.
 
 ### 3. Restore into a directory of its own
 
-Not `~/bitwarden_gcloud` — on any instance this wiki builds that is a symlink to
-the data disk. In an interactive session on the instance:
+Not `~/bitwarden_gcloud`. On any instance this wiki builds that is a symlink to
+the data disk. Connect, and stay in that session for Steps 3 through 6. Step 7
+sends you back to Cloud Shell:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE
+```
+
+Then, on the instance:
 
 ```
 git clone https://github.com/dadatuputi/bitwarden_gcloud.git ~/bwgc-restore
@@ -446,7 +473,7 @@ sudo rm -rf ~/bitwarden_gcloud && ln -s ~/bwgc-restore ~/bitwarden_gcloud
 ```
 
 That acts on the symlink, not on what it pointed at. Then remove what the *old*
-deployment left behind — its network and cert volume outlive the directory that
+deployment left behind. Its network and cert volume outlive the directory that
 is gone:
 
 ```
@@ -458,8 +485,8 @@ docker volume rm bitwarden_gcloud_caddycerts 2>/dev/null
 
 You are running from the boot disk, which is what the migration exists to avoid.
 
-**Leave the instance shell first.** The commands below are `gcloud`, and
-Container-Optimized OS does not ship it — this is a Cloud Shell step, and
+Leave the instance shell first. The commands below are `gcloud`, and
+Container-Optimized OS does not ship it. This is a Cloud Shell step, and
 `INSTANCE` and `ZONE` only exist there:
 
 ```
@@ -468,7 +495,7 @@ exit
 
 Create a replacement disk. Use **the name you used before**, which the migration
 page's `--disk-name` documents and which defaults to `bwgc-data`. If the old disk
-still exists — a detach rather than a deletion — either reattach that one instead
+still exists, which is a detach rather than a deletion, either reattach that one instead
 of creating anything, or pick a new name and use it consistently below:
 
 ```
@@ -488,7 +515,7 @@ restored copy.
 
 > If you reused the same disk name, the regenerated configuration is identical
 > to what is already set and `gcloud` answers `No change requested; skipping
-> update`. That is the correct outcome, not a refusal — the metadata already
+> update`. That is the correct outcome rather than a refusal. The metadata already
 > named the right disk. A diff appears only when the name changed.
 >
 > **One prompt on this path is not optional.** Because the instance already has

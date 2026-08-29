@@ -1,19 +1,23 @@
-There is rudimentary support for backups provided by default and configured for the most part in the `.env` file. Look for the Bitwarden Backup Options section.
+The `backup` container takes a scheduled archive of your vault and can keep it on the instance, mail it to you, or sync it to cloud storage. It is configured in `.env`, under Bitwarden Backup Options.
 
-When a `BACKUP` method is enabled in `.env`, backup will run on a regular interval (daily at midnight by default) and keep 30 days (default) of backups in the `bitwarden/backups` directory. The script will back up the following resources (based on [this documentation](https://github.com/dani-garcia/vaultwarden/wiki/Backing-up-your-vault)):
+Nothing runs until you set `BACKUP`. It ships unset.
+
+When a `BACKUP` method is enabled in `.env`, backup will run on a regular interval (daily at midnight by default) and keep 30 days (default) of backups in the `bitwarden/backups` directory (`/data/backups` seen from inside the `backup` container, which is the form `docker exec` commands use). The script will back up the following resources (based on [this documentation](https://github.com/dani-garcia/vaultwarden/wiki/Backing-up-your-vault)):
 
 - `db.sqlite3` - encrypted database
 - `bitwarden/attachments` - attachments directory
 - `bitwarden/sends` - sends directory
 - `config.json` - file with configuration settings (if it exists)
 - `rsa_key*` - keys for logged in users
-- `.env` - only if BACKUP_ENV is `true`. Recommend encrypting the backup in this case. 
+- `.env` - included when `BACKUP_ENV=true`, which `.env.template` ships. Your `.env` holds the admin token, the SMTP password and, on the tunnel path, the tunnel token. With `BACKUP_ENV=true` and no `BACKUP_ENCRYPTION_KEY` the archive is a plain `tar.gz` containing all of them. Set a key, or set `BACKUP_ENV=false` and write `.env` by hand after a restore.
 
 There are three backup methods:
 
-1. `local` - backup to the local directory only on the designated interval. You may want to use this if you have your own backup method in mind to synchronize bitwarden/backups
-2. `email` - email the latest backup
-3. `rclone` - synchronize the entire backup directory to a cloud storage service. This is the most powerful method but requires the most initial setup time
+1. `local` - keep the archive on the instance, in `bitwarden/backups`
+2. `email` - mail the latest archive to you
+3. `rclone` - sync the whole backup directory to a cloud storage service. The most setup, and the only one that survives losing the project
+
+`local` on its own keeps every copy on the same disk as the vault it is protecting. That covers a corrupted database or a bad upgrade. It does not cover losing the disk. For that you need `email` or `rclone`, or your own copy of `bitwarden/backups` somewhere else.
 
 You may set any combination of these separated by a comma, for example: `BACKUP=email,rclone`
 
@@ -59,45 +63,77 @@ Your backup should run at the next cron job, however you may test it from the in
 
 Look at the log files if you run into issues, and ensure that the appropriate environmental variables are set correctly.
 
-To decrypt an encrypted backup (.aes256), first decrypt using openssl:
+## Encryption
 
-`openssl enc -d -aes256 -salt -pbkdf2 -pass pass:<password> -in $FILE.tar.gz.aes256 -out $FILE.tar.gz`
+Set `BACKUP_ENCRYPTION_KEY` in `.env` and every archive is encrypted with it and
+gets an `.aes256` suffix. Leave it unset and the archive is a plain `tar.gz`.
+Both are supported.
 
-> **Lost the whole data disk?** Restoring a backup is only part of it — you also
+Record the key somewhere you can still reach when this vault is gone, and not in
+this vault. An archive encrypted with a key you have lost is not a backup.
+
+`backup restore` decrypts on its own. To open an archive by hand, from the
+instance:
+
+```
+docker exec backup sh -c 'openssl enc -d -aes256 -salt -pbkdf2 -pass pass:"$BACKUP_ENCRYPTION_KEY" -in /data/backups/<filename>.tar.gz.aes256 -out /tmp/backup.tar.gz'
+```
+
+> **Lost the whole data disk?** Restoring a backup is only part of it. You also
 > need a deployment to restore into and a disk to put it on. See
 > [If the data disk itself is lost](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS#if-the-data-disk-itself-is-lost).
 
 # Backup Restore
 
-Restore overwrites `bitwarden/db.sqlite3` in place. **Stop the vault first** —
+Restore overwrites `bitwarden/db.sqlite3` in place. **Stop the vault first.**
 restoring while vaultwarden holds the database open risks losing writes or
 corrupting it.
 
+`RESTORE_FORCE=true` is required on every restore. The `backup` container does
+not mount the Docker socket, so it cannot confirm vaultwarden is stopped, and it
+refuses rather than overwrite a live database. Passing the variable is how you
+assert that you stopped it yourself.
+
+On the instance, from the deployment directory:
+
+```
+cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)"
+. ~/.bwgc-compose.sh
+sudo systemctl stop bwgc-supervise.timer 2>/dev/null
+ls -t bitwarden/backups/
+```
+
+Pick a filename from that listing, then:
+
 ```
 docker-compose stop bitwarden
-docker exec -it backup backup restore /data/backups/<backup filename>
+docker exec -it -e RESTORE_FORCE=true backup backup restore /data/backups/<filename>
 docker-compose start bitwarden
+sudo systemctl start bwgc-supervise.timer 2>/dev/null
 ```
 
-For example:
+The `systemctl` lines apply only if you have migrated to a data disk. Without
+one those units do not exist and the commands report `Unit not loaded`, which is
+expected.
+
+Confirm it worked before you trust it:
 
 ```
-docker exec -it backup backup restore /data/backups/bw_backup_2025-05-16-120259.tar.gz.aes256
+ls -l bitwarden/db.sqlite3
+docker-compose logs --tail 20 bitwarden
 ```
 
-The `backup` container does not mount the Docker socket, so it cannot stop the
-vault for you. It checks: if it cannot reach the Docker daemon to confirm the
-container is stopped, it refuses to run rather than overwriting a live database,
-and nothing is changed. If you have already stopped it from the host, set
-`RESTORE_FORCE=true` to proceed.
+Then log in from a real client and check an entry you know, plus one attachment.
+A restore that starts the container is not yet a restore that recovered your
+vault.
 
 ---
 
-# Knowing when something has quietly stopped
+# Status checks
 
-Two failures here produce no signal at all. A backup that stops running raises
-no error, because cron discards script output. And an operating system
-milestone that leaves support keeps working while receiving no security
+The weekly check covers two failures that are otherwise silent. Cron discards
+script output, so a backup that stops running raises no error. An operating
+system milestone that leaves support keeps working while receiving no security
 patches.
 
 The `backup` container checks both once a week and e-mails you through the SMTP
@@ -112,7 +148,7 @@ INFO: Newest backup is within 8 days: bw_backup_YYYY-MM-DD-HHMMSS.tar.gz.aes256
 INFO: Status check passed: OS milestone supported, backups current.
 ```
 
-When something is wrong it says so, and e-mails the same text:
+The failure message, sent by e-mail and printed by the command above:
 
 ```
 Container-Optimized OS milestone 109 is no longer supported.

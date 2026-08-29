@@ -1,4 +1,26 @@
-As of 2025 Email are becoming more and more complicated to configure with Gmail as Oauth is requiered, other options are worth to be pointed out.  
+Gmail now requires OAuth, which this stack cannot use. The relays below work with a plain username and password.
+
+Mail is not optional: Vaultwarden sends invitations, password hints and new-device alerts with it, and the `backup` container uses it for failure notices and the weekly status check.
+
+Fill these in `.env`:
+
+```
+SMTP_HOST=<your relay host>
+SMTP_PORT=587
+SMTP_SECURITY=starttls
+SMTP_FROM=<the address mail is sent from>
+SMTP_USERNAME=<your relay username>
+SMTP_PASSWORD=<your relay password>
+```
+
+Test it once the stack is up, from the instance:
+
+```
+docker exec backup ash /backup.sh check
+```
+
+That sends the weekly status message immediately, so a message arriving means
+the settings work.  
 
 * [Mailgun](https://www.mailgun.com/pricing/) provides 100 emails daily with a custom domain
 * [Mailersend](https://www.mailersend.com/pricing) allows 500 free emails monthly with a custom domain

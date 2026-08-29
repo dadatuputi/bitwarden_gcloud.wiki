@@ -3,7 +3,12 @@ _As of 1 August 2021, Google added the e2-micro machine type to the free tier. G
 Follow these steps to migrate from the previous free tier f1-micro to the new free tier e2-micro.
 
 1.  Shut down your VM instance
-2.  Edit the vm instance to machine type e2-micro using the google cloud GUI or cloud shell. 
+2.  Edit the vm instance to machine type e2-micro, in the Google Cloud console or from Cloud Shell:
+
+    ```
+    gcloud compute instances set-machine-type $INSTANCE --zone $ZONE --machine-type e2-micro
+    ```
+
 3.  Boot the VM again and everything should start as before. 
 
 Note that after shutting down and booting the new machine type, it may take a while for the DNS record's TTL to expire and point to the new IP which gets changed after a shutdown. 

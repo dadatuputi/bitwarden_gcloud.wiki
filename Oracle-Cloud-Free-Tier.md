@@ -1,3 +1,5 @@
+> **Unmaintained.** Last verified January 2025. These pages get you an Oracle VM. Installing bitwarden_gcloud on it is not documented: the [Installation](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation) page assumes Container-Optimized OS, and none of its cloud-init, `user-data` or data-disk steps apply to Oracle Linux.
+
 # Work in progress
 
 ## Documentation
@@ -62,7 +64,7 @@ You have a few options when it comes to creating the compute instance. The ARM c
 
    ![image](https://github.com/user-attachments/assets/b8acc7e6-e9f3-4d87-a546-35862e6c947d)
 
-1. See your tenancy OCID with `echo $OCI_TENENCY` - this variable will be used throughout this guide
+1. See your tenancy OCID with `echo $OCI_TENANCY` - this variable will be used throughout this guide
 1. We'll use the command `oci compute instance launch` to create our instance, but first we need to get some `OCID`s
     - `subnetId` - This is the subnet you want your new instance to be on. You probably already have a default subnet, so to use that you can get the id with this command:
     

@@ -1,11 +1,15 @@
-Welcome to the bitwarden_gcloud wiki!
+Bitwarden, self-hosted on a Google Cloud Always Free `e2-micro`. About an hour to set up, then free to run if you keep egress under 1 GB a month.
 
-- [Installation](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation)
-- Optional Configuration
-  - [Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup)
-  - [Email Providers](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Email-Providers)
-  - [Countryblock](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Countryblock)
-  - [Fail2ban](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Fail2ban)
+**Start at [Installation](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation).** It walks the whole build and tells you when to detour to the pages below.
+
+- Read before you start
+  - [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup), which Installation Step 1 sends you to
+  - [Email Providers](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Email-Providers), a prerequisite rather than an option
+  - [Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup), required in Step 9
+- Tuning, once your vault is up
+  - [DDNS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/DDNS) (Caddy path)
+  - [Countryblock](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Countryblock) (Caddy path)
+  - [Fail2ban](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Fail2ban) (Caddy path)
   - [Automatic Restarts](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Automatic-Restarts)
 - Maintenance
   - [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup)

@@ -1,4 +1,4 @@
-Every maintenance task in this wiki runs from Google Cloud Shell — it has `gcloud` installed and authenticated, and Container-Optimized OS does not ship `gcloud`, so none of these can run on the instance itself.
+Every maintenance task in this wiki runs from Google Cloud Shell, which has `gcloud` installed and authenticated, and Container-Optimized OS does not ship `gcloud`, so none of these can run on the instance itself.
 
 This page is the setup those tasks share. Work through it once per session, then go back to whichever page sent you here.
 
@@ -50,7 +50,7 @@ gcloud config get-value project
 Without this, the next command fails with `The required property [project] is not currently set`.
 
 > **Installing for the first time?** Stop here and go back to
-> [Installation](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation) — you have no instance yet.
+> [Installation](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation). You have no instance yet.
 
 ---
 
@@ -82,9 +82,9 @@ Replace the two values with what the previous command showed.
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo grep "^BACKUP_ENCRYPTION_KEY=" $(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)/.env'
 ```
 
-**Copy the value somewhere outside this instance — a password manager entry, not a note on the box.**
+Copy the value somewhere you can still reach when this vault is gone, and not into this vault.
 
-If that prints nothing, no key is set, and that is a supported configuration —
+If that prints nothing, no key is set, which is a supported configuration.
 the maintenance scripts will take an unencrypted backup and tell you so. To set
 one, put it in `.env` and bring the stack up:
 
@@ -97,12 +97,12 @@ The `. ~/.bwgc-compose.sh` prefix is not optional over ssh. See
 
 The maintenance scripts take a backup and download it into this Cloud Shell
 session. What you get depends on two settings, and neither stops the scripts
-from running — they print both facts before taking the backup, so you always
+from running. They print both facts before taking the backup, so you always
 know what you are holding:
 
 | Setting | What it changes |
 |---|---|
-| `BACKUP_ENCRYPTION_KEY` | The archive is encrypted with it and cannot be opened without it, which is why you record it here. Unset, the archive is a plain `tar.gz` with no `.aes256` suffix — still a usable backup, nothing to record, but treat the file as a secret. |
+| `BACKUP_ENCRYPTION_KEY` | The archive is encrypted with it and cannot be opened without it, which is why you record it here. Unset, the archive is a plain `tar.gz` with no `.aes256` suffix: still a usable backup, nothing to record, but treat the file as a secret. |
 | `BACKUP_ENV` | `true`, which `.env.template` ships, puts your `.env` inside the archive so a restore can recover your settings. `false` leaves the archive holding your vault data only. |
 
 The command looks in both possible locations, because the deployment moves from your home directory to the data disk during migration.

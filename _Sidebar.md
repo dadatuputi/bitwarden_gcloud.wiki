@@ -2,8 +2,9 @@
 - Optional Configuration
   - [Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup)
   - [Email Providers](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Email-Providers)
-  - [Countryblock](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Countryblock)
-  - [Fail2ban](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Fail2ban)
+  - [DDNS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/DDNS) (Caddy path)
+  - [Countryblock](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Countryblock) (Caddy path)
+  - [Fail2ban](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Fail2ban) (Caddy path)
   - [Automatic Restarts](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Automatic-Restarts)
 - Maintenance
   - [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup)
