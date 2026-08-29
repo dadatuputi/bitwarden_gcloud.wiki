@@ -117,7 +117,23 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'sync; sudo systemctl reboot
 
 The connection drops and the command exits non-zero. That is the reboot working. Give it three to five minutes.
 
-# Step 7. Verify
+# Step 7. Check what stopped running
+
+Pulling can retire a service as well as update one. `watchtower` was on by
+default and is now behind a compose profile, so it does not start after this
+update and image updates stop happening silently.
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker ps -a --format "{{.Names}}\t{{.Status}}"'
+```
+
+Compare that against what you had before. `watchtower` absent is expected. To
+put it back, add `COMPOSE_PROFILES=watchtower` to `.env` and bring the stack up
+again; to leave it off, `renovate.json` raises image updates as pull requests.
+[Operations](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Operations#automatic-image-updates)
+covers both.
+
+# Step 8. Verify
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'df -h /mnt/disks/bwgc; systemctl is-active bwgc.service bwgc-supervise.timer; docker ps --format "{{.Names}}\t{{.Status}}"'
