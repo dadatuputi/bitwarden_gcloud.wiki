@@ -1,4 +1,4 @@
-Every maintenance task in this wiki runs from Google Cloud Shell, which has `gcloud` installed and authenticated, and Container-Optimized OS does not ship `gcloud`, so none of these can run on the instance itself.
+Every `gcloud` command in this wiki runs from Google Cloud Shell, which has it installed and authenticated. Container-Optimized OS does not ship `gcloud`, so none of them can run on the instance.
 
 This page is the setup those tasks share. Work through it once per session, then go back to whichever page sent you here.
 

@@ -6,13 +6,12 @@ Bitwarden, self-hosted on a Google Cloud Always Free `e2-micro`. About an hour t
   - [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup), which Installation Step 1 sends you to
   - [Email Providers](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Email-Providers), a prerequisite rather than an option
   - [Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup), required in Step 9
+  - [DDNS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/DDNS), required on the Caddy path and configured in Step 9
 - Tuning, once your vault is up
-  - [DDNS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/DDNS) (Caddy path)
   - [Countryblock](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Countryblock) (Caddy path)
   - [Fail2ban](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Fail2ban) (Caddy path)
   - [Automatic Restarts](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Automatic-Restarts)
 - Maintenance
-  - [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup)
   - [Switching to a Cloudflare Tunnel](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Switching-to-a-Cloudflare-Tunnel)
   - [Instance Metadata](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Instance-Metadata)
   - [Migrating to a Data Disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk)

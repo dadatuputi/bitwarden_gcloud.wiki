@@ -258,8 +258,18 @@ gcloud compute ssh $INSTANCE --zone $ZONE
 >
 > Output naming a filesystem means your vault is already on that disk, and
 > cloud-init mounted it at boot. Run nothing in this step. Confirm with
-> `df -h /mnt/disks/bwgc`, then go straight to Step 10: your deployment and your
-> `.env` are still on the disk, and Steps 8 and 9 would overwrite both.
+> `df -h /mnt/disks/bwgc`, then restore the two things that live on the instance
+> rather than on the disk, and go to Step 10:
+>
+> ```
+> ln -sfn /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud
+> cd /mnt/disks/bwgc/bitwarden_gcloud
+> sh utilities/install-alias.sh
+> source ~/.bashrc
+> ```
+>
+> Do not run Steps 8 or 9. `git clone` fails on the existing directory, and
+> `cp .env.template .env` overwrites the `.env` on the disk.
 
 The disk is attached but blank. Format it once:
 
@@ -303,6 +313,17 @@ source ~/.bashrc
 docker-compose version
 ```
 
+Create `.env` now, before you leave this step:
+
+```
+cp .env.template .env
+```
+
+`bwgc-supervise.timer` starts the stack within five minutes of the clone. If
+`.env` does not exist when it fires, Docker creates the missing bind source as a
+directory, and the next step's editor then reports a directory rather than a
+file.
+
 ```
 Docker Compose version v2.36.1
 ```
@@ -315,7 +336,6 @@ moves. Any version printing here means the shim works.
 # Step 9. Configure
 
 ```
-cp .env.template .env
 nano .env
 ```
 
@@ -330,6 +350,7 @@ required on **both** paths:
 | `BACKUP_ENCRYPTION_KEY` | Encrypts those backups. Optional, but without it the archive is a plain `tar.gz`. See [Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup). |
 | `SMTP_*` | Vaultwarden sends invitations, password hints and new-device alerts; the backup container sends failure notices and the weekly status check. See [Email Providers](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Email-Providers). |
 | `SIGNUPS_ALLOWED` | Ships `true` so you can create your own account. Anyone who reaches your hostname can also create one, so you close it in Step 11 once yours exists. |
+| `BWGC_RESTART_POLICY` | Set it to `no`, uncommenting the last line of the file. Your vault is on a data disk, and Docker starts containers about twenty seconds before cloud-init mounts it. `no` keeps the daemon out of startup and lets `bwgc.service` start the stack once the disk is there. Leave it unset only if you have no data disk. |
 
 ## Tunnel path
 
@@ -424,7 +445,7 @@ chmod 600 .env
 docker-compose up -d
 ```
 
-If this fails with `Conflict. The container name "/proxy" is already in use`,
+If this fails with `Conflict. The container name "/bitwarden" is already in use`, or any other container in your stack,,
 cloud-init got there first. It starts the stack itself once a deployment
 exists, and on a fast run you can arrive during that. Run the same command again
 and it completes.

@@ -64,18 +64,18 @@ Connect, and go to the deployment. It is on the data disk if you have migrated, 
 gcloud compute ssh $INSTANCE --zone $ZONE
 cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)"
 pwd -P
-systemctl list-unit-files bwgc-supervise.timer >/dev/null 2>&1 && echo migrated || echo "no data disk"
+test -f /etc/systemd/system/bwgc-supervise.timer && echo "supervisor present" || echo "no supervisor"
 ```
 
-Branch on that last word, not on the path. A migrated deployment has both paths, because the migration leaves `~/bitwarden_gcloud` as a symlink to the data disk.
+Branch on that last line, not on the path. A deployment with a data disk has both paths, because it leaves `~/bitwarden_gcloud` as a symlink to the disk, so the path tells you nothing.
 
-If it printed `migrated`, stop the supervisor first. `bwgc-supervise.timer` runs `compose up -d` every five minutes, so without this it puts the whole stack back while you are part way through:
+If it printed `supervisor present`, stop the supervisor first. `bwgc-supervise.timer` runs `compose up -d` every five minutes, so without this it puts the whole stack back while you are part way through:
 
 ```
 sudo systemctl stop bwgc-supervise.timer bwgc.service
 ```
 
-If it printed `no data disk`, skip that command. Those units do not exist on your deployment, and Docker's own restart policy brings containers back instead, which `docker-compose down` also stops.
+If it printed `no supervisor`, skip that command. Those units do not exist on your deployment, and Docker's own restart policy brings containers back instead, which `docker-compose down` also stops.
 
 Now stop everything, while `.env` still describes the stack you are running:
 
@@ -174,11 +174,19 @@ If it returns a page, a redirect, or any HTTP status, Caddy is still running. Ru
 
 Only after the vault works through the tunnel.
 
-The firewall rules, which now allow traffic that nothing serves:
+If your install created its own ingress rules, they now allow traffic that
+nothing serves. Delete them:
 
 ```
 gcloud compute firewall-rules delete bitwarden-http-ingress bitwarden-https-ingress
 ```
+
+Most projects never had these: Installation Step 6 uses the `default-allow-http`
+and `default-allow-https` rules a default project already carries.
+`The resource was not found` means yours is one of those and there is nothing to
+delete. Leave the two `default-allow-*` rules alone. They target the
+`http-server` and `https-server` tags, and removing those tags below is what
+closes the port.
 
 The ingress tags on the instance:
 
@@ -186,14 +194,22 @@ The ingress tags on the instance:
 gcloud compute instances remove-tags $INSTANCE --zone $ZONE --tags http-server,https-server
 ```
 
-If you reserved a static IP purely so DNS would keep working, it is no longer load-bearing. A reserved address that stops being attached still bills, so release it if you have one and nothing else uses it:
+If you reserved a static IP purely so DNS would keep working, it is no longer
+load-bearing, and a reserved address bills whether or not anything uses it.
+
+Releasing it means detaching it first, which gives the instance a new ephemeral
+address. The tunnel dials out, so the address changing does not matter now:
 
 ```
 gcloud compute addresses list
-gcloud compute addresses delete NAME --region ${ZONE%-*}
+gcloud compute instances delete-access-config $INSTANCE --zone $ZONE --access-config-name "external-nat"
+gcloud compute instances add-access-config $INSTANCE --zone $ZONE --access-config-name "external-nat"
+gcloud compute addresses delete <the NAME column from the list above> --region ${ZONE%-*}
 ```
 
-Leave the instance's ephemeral external address alone. The tunnel dials out, and outbound traffic needs it.
+Do not remove the external address altogether. The tunnel needs outbound
+traffic. Keep the reservation instead if you might go back to Caddy, where DNS
+points at the instance.
 
 Finally, start the supervisor again if you stopped it in Step 2. This runs against the instance from Cloud Shell:
 
@@ -238,7 +254,7 @@ Undoing everything above: the tunnel stops, Caddy runs again, and your vault is 
 
 The same two rules from Steps 2 and 3 apply here, and in the same order: stop the supervisor first, then stop the stack, and only then remove the lines from `.env`. Remove them first and `down` reads the base file set, finds no `cloudflared` in it, and leaves the tunnel running, still serving the hostname you believe you have just closed.
 
-Delete the tunnel CNAME in the Cloudflare dashboard before you start, so `ddns` can put an A record back at that name.
+Delete the tunnel CNAME in the Cloudflare dashboard before you start, so `ddns` can put an A record back at that name. The vault is unreachable from that deletion until Caddy holds a certificate. Budget thirty minutes.
 
 Connect to the instance. Step 6 left you in Cloud Shell:
 
@@ -251,7 +267,7 @@ docker-compose down
 docker ps
 ```
 
-Skip the `systemctl` line if the check in Step 2 printed `no data disk`.
+Skip the `systemctl` line if the check in Step 2 printed `no supervisor`.
 
 `docker ps` should list nothing. Now remove `COMPOSE_FILE` and `TUNNEL_TOKEN` from `.env`.
 
@@ -272,6 +288,18 @@ gcloud compute firewall-rules create bitwarden-https-ingress --allow tcp:443 --t
 
 Those two rules may already exist from your original install, in which case `create` reports that and you can carry on.
 
+Confirm the hostname resolves to the instance before you start Caddy. `ddns`
+recreates the A record you deleted, which takes a few minutes, and if you
+released a static IP in Step 6 the address is a new one:
+
+```
+gcloud compute instances describe $INSTANCE --zone $ZONE --format='value(networkInterfaces[0].accessConfigs[0].natIP)'
+dig +short vault.example.com
+```
+
+The two must match. Do not bring Caddy up until they do: every failed challenge
+counts against Let's Encrypt's rate limit, so do not loop on it.
+
 Then reconnect and bring Caddy up:
 
 ```
@@ -282,7 +310,7 @@ docker-compose up -d
 docker ps
 ```
 
-Six containers, including `proxy`, and no `cloudflared` in `docker ps -a` at all. If it is still listed, the supervisor ran `up -d` between your `down` and your edit to `.env`, so it started the tunnel stack again. Confirm `systemctl is-active bwgc-supervise.timer` reports `inactive` before going on. Remove it directly, since compose can no longer see it:
+Six containers, including `proxy`, and no `cloudflared` left at all. If it is still listed, the supervisor ran `up -d` between your `down` and your edit to `.env`, so it started the tunnel stack again. Confirm `systemctl is-active bwgc-supervise.timer` reports `inactive` before going on. Remove it directly, since compose can no longer see it:
 
 ```
 docker rm -f cloudflared
