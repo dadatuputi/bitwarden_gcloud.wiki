@@ -269,7 +269,20 @@ docker ps
 
 Skip the `systemctl` line if the check in Step 2 printed `no supervisor`.
 
-`docker ps` should list nothing. Now remove `COMPOSE_FILE` and `TUNNEL_TOKEN` from `.env`.
+`docker ps` should list nothing. Now take the two tunnel lines back out of
+`.env`. The instance has no friendly editor, so do it with `sed`:
+
+```
+sed -i '/^COMPOSE_FILE=/d; /^TUNNEL_TOKEN=/d' .env
+grep -cE '^(COMPOSE_FILE|TUNNEL_TOKEN)=' .env
+```
+
+That should print `0`. Confirm `EMAIL` is still set while you are here, because
+Caddy cannot parse an empty `tls` line and will not start at all:
+
+```
+grep '^EMAIL=' .env
+```
 
 Restore the ingress path before you bring Caddy up. Caddy cannot get a certificate until port 80 is reachable, and every failed challenge counts against Let's Encrypt's rate limit.
 
@@ -282,11 +295,23 @@ exit
 
 ```
 gcloud compute instances add-tags $INSTANCE --zone $ZONE --tags http-server,https-server
-gcloud compute firewall-rules create bitwarden-http-ingress --allow tcp:80 --target-tags http-server
-gcloud compute firewall-rules create bitwarden-https-ingress --allow tcp:443 --target-tags https-server
 ```
 
-Those two rules may already exist from your original install, in which case `create` reports that and you can carry on.
+The tags are what open the ports. A default Google Cloud project already carries
+`default-allow-http` and `default-allow-https` targeting exactly those tags, so
+check before creating anything:
+
+```
+gcloud compute firewall-rules list --filter="targetTags:(http-server OR https-server)" --format='value(name)'
+```
+
+If that lists rules, you are done and can go on. If it lists nothing, create
+replacements, in the same form Installation Step 6 uses:
+
+```
+gcloud compute firewall-rules create bitwarden-http-ingress --action allow --target-tags http-server --rules tcp:80 --source-ranges 0.0.0.0/0
+gcloud compute firewall-rules create bitwarden-https-ingress --action allow --target-tags https-server --rules tcp:443 --source-ranges 0.0.0.0/0
+```
 
 Confirm the hostname resolves to the instance before you start Caddy. `ddns`
 recreates the A record you deleted, which takes a few minutes, and if you
@@ -328,10 +353,16 @@ Then load your vault in a browser. Once it works, start the supervisor again, if
 sudo systemctl start bwgc-supervise.timer
 ```
 
-You no longer need the tunnel itself. Delete it on your own machine, where `cloudflared` is installed, once you are confident you are staying on Caddy:
+You no longer need the tunnel itself. Delete it on your own machine, where
+`cloudflared` is installed, once you are confident you are staying on Caddy:
 
 ```
 cloudflared tunnel delete bitwarden
 ```
+
+A tunnel cannot be deleted while it still has active connections. Removing the
+`cloudflared` container drops them, but Cloudflare takes a minute or two to
+register that, so if this reports active connections, wait and run it again.
+`cloudflared tunnel delete -f bitwarden` deletes it regardless.
 
 Nothing about your vault data depends on which path you are on.
