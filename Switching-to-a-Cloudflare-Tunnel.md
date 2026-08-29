@@ -237,9 +237,10 @@ The same two rules as Steps 2 and 3 apply, in reverse. Stop the supervisor first
 
 Delete the tunnel CNAME in the Cloudflare dashboard before you start, so `ddns` can put an A record back at that name.
 
-On the instance:
+Connect to the instance. Step 6 left you in Cloud Shell:
 
 ```
+gcloud compute ssh $INSTANCE --zone $ZONE
 cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)"
 sudo systemctl stop bwgc-supervise.timer bwgc.service
 . ~/.bwgc-compose.sh
@@ -251,7 +252,14 @@ Skip the `systemctl` line if you never migrated to a data disk, as in Step 2.
 
 `docker ps` should list nothing. Now remove `COMPOSE_FILE` and `TUNNEL_TOKEN` from `.env`.
 
-Restore the ingress path before you bring Caddy up. Caddy cannot get a certificate until port 80 is reachable, and every failed challenge counts against Let's Encrypt's rate limit. From Cloud Shell:
+Restore the ingress path before you bring Caddy up. Caddy cannot get a certificate until port 80 is reachable, and every failed challenge counts against Let's Encrypt's rate limit.
+
+Leave the instance and run these in Cloud Shell, which is where `gcloud`, `$INSTANCE` and `$ZONE` are:
+
+```
+exit
+```
+
 
 ```
 gcloud compute instances add-tags $INSTANCE --zone $ZONE --tags http-server,https-server
@@ -261,9 +269,12 @@ gcloud compute firewall-rules create bitwarden-https-ingress --allow tcp:443 --t
 
 Those two rules may already exist from your original install, in which case `create` reports that and you can carry on.
 
-Then, back on the instance:
+Then reconnect and bring Caddy up:
 
 ```
+gcloud compute ssh $INSTANCE --zone $ZONE
+cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)"
+. ~/.bwgc-compose.sh
 docker-compose up -d
 docker ps
 ```
@@ -280,13 +291,13 @@ Confirm Caddy gets its certificate, which is the step that most often fails here
 docker-compose logs -f proxy
 ```
 
-Then load your vault in a browser. Once it works, start the supervisor again:
+Then load your vault in a browser. Once it works, start the supervisor again, if you stopped it above:
 
 ```
 sudo systemctl start bwgc-supervise.timer
 ```
 
-You no longer need the tunnel itself. Delete it from your own machine when you are confident you are staying on Caddy:
+You no longer need the tunnel itself. Delete it on your own machine, where `cloudflared` is installed, once you are confident you are staying on Caddy:
 
 ```
 cloudflared tunnel delete bitwarden
