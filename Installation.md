@@ -48,7 +48,7 @@ sending them, so what Cloudflare can see is metadata and authentication traffic,
 not your passwords. If you would rather nobody sit in that position, take the
 Caddy path — it is fully supported, not a legacy fallback.
 
-Steps 0 to 5, 7, 8 and 11 are the same either way. Steps 5, 6, 9 and 10 differ,
+Steps 0 to 4, 7, 8 and 11 are the same either way. Steps 5, 6, 9 and 10 differ,
 and say so where they do.
 
 Already running on Caddy and want to move? See
@@ -131,11 +131,13 @@ cd ~/bwgc
 Check it:
 
 ```
-grep -A3 '^bootcmd:' cloud-config.yaml
+grep -A5 '^bootcmd:' cloud-config.yaml
 ```
 
 ```
 bootcmd:
+# Mount the vault data disk. mkdir is required every boot: /mnt/disks is tmpfs
+# and does not persist either.
 - fsck.ext4 -tvy /dev/disk/by-id/google-bwgc-data
 - mkdir -p /mnt/disks/bwgc
 - mount -t ext4 -o discard,defaults /dev/disk/by-id/google-bwgc-data /mnt/disks/bwgc
@@ -154,7 +156,15 @@ gcloud compute disks create bwgc-data --size 15GB --type pd-standard --zone $ZON
 Then the instance, attaching it:
 
 ```
-gcloud compute instances create $INSTANCE --zone $ZONE --machine-type e2-micro --image-project cos-cloud --image-family $COS_FAMILY --boot-disk-size 10GB --boot-disk-type pd-standard --disk name=bwgc-data,device-name=bwgc-data,mode=rw,boot=no --metadata-from-file user-data=cloud-config.yaml --tags http-server,https-server --scopes compute-ro
+gcloud compute instances create $INSTANCE --zone $ZONE --machine-type e2-micro --image-project cos-cloud --image-family $COS_FAMILY --boot-disk-size 10GB --boot-disk-type pd-standard --disk name=bwgc-data,device-name=bwgc-data,mode=rw,boot=no --metadata-from-file user-data=cloud-config.yaml --scopes compute-ro
+```
+
+That is the tunnel path: no ingress tags, so nothing reaches the instance.
+
+**Caddy path** — add the tags, which is what opens 80 and 443:
+
+```
+gcloud compute instances create $INSTANCE --zone $ZONE --machine-type e2-micro --image-project cos-cloud --image-family $COS_FAMILY --boot-disk-size 10GB --boot-disk-type pd-standard --disk name=bwgc-data,device-name=bwgc-data,mode=rw,boot=no --metadata-from-file user-data=cloud-config.yaml --scopes compute-ro --tags http-server,https-server
 ```
 
 What the less obvious flags do:
@@ -165,7 +175,7 @@ What the less obvious flags do:
 | `--disk name=bwgc-data,...,boot=no` | Attaches the vault disk. Created separately, so deleting the instance never deletes it. |
 | `device-name=bwgc-data` | Fixes the `/dev/disk/by-id/google-bwgc-data` path the mount relies on. |
 | `--metadata-from-file user-data=` | cloud-init mounts the data disk on every boot. |
-| `--tags http-server,https-server` | **Caddy path only. On the tunnel path, drop this flag.** Dropping it is what keeps the ports closed, not skipping Step 6: a default GCP project already carries `default-allow-http` and `default-allow-https`, which target exactly these two tags from anywhere. Tag the instance and 80 and 443 are open whether or not you create the rules in Step 6. |
+| `--tags http-server,https-server` | **Caddy path only**, shown in the second command above. Adding the tags is what opens 80 and 443, not creating the rules in Step 6: a default GCP project already carries `default-allow-http` and `default-allow-https`, which target exactly these tags from anywhere. |
 | `--scopes compute-ro` | Lets the instance check whether its own milestone is still supported. |
 
 The `user-data` document does more than mount the disk: it starts the stack
@@ -354,7 +364,11 @@ certificate is Cloudflare's, so there is nothing to negotiate and nothing to
 wait for.
 
 Confirm from outside that the instance itself is unreachable — this is the point
-of the tunnel, and it is worth seeing for yourself:
+of the tunnel, and it is worth seeing for yourself.
+
+**Back in Cloud Shell**, not on the instance: this needs `gcloud`, which
+Container-Optimized OS does not ship, and `$INSTANCE` and `$ZONE`, which only
+exist in your Cloud Shell session. `exit` first if you are still connected:
 
 ```
 curl -m 10 http://$(gcloud compute instances describe $INSTANCE --zone $ZONE --format='value(networkInterfaces[0].accessConfigs[0].natIP)')/
@@ -383,12 +397,18 @@ you, using the SMTP settings already in `.env`.
 
 - [Configure Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup) — set `BACKUP_SCHEDULE` and `BACKUP_EMAIL_NOTIFY=true`, and the same job reports when a backup has not run or the milestone is withdrawn
 
-Install the OS update timer, which reboots into staged updates within your
-milestone:
+The OS update timer, which reboots into staged updates within your milestone, is
+**already installed** — it is part of the `user-data` you attached in Step 5.
+Confirm rather than install:
 
 ```
-./utilities/install-cos-update-reboot.sh
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'systemctl list-timers cos-update-reboot.timer --no-pager'
 ```
+
+You should see a next run time. `utilities/install-cos-update-reboot.sh` exists
+for adding the timer to a deployment built before this page attached it, and it
+runs from Cloud Shell — never on the instance, where nothing it writes would
+survive a reboot.
 
 That prints a cloud-config and the command to apply it. See
 [Automatic Restarts](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Automatic-Restarts).
@@ -421,6 +441,10 @@ If the vault will not start after a reboot, check the data disk mounted:
 ```
 df -h /mnt/disks/bwgc
 ```
+
+`bwgc.service` showing `failed` on a brand new instance is normal. It starts the
+stack from the data disk, and until Step 8 there is nothing there to start. The
+supervise timer brings the stack up once the deployment exists.
 
 An empty or missing mount means cloud-init did not run. Confirm the metadata is
 still attached:

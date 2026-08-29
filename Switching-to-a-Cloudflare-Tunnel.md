@@ -10,7 +10,11 @@ Afterwards the instance opens no ports, holds no certificate, and has no DNS rec
 
 - A free Cloudflare account with your domain on it
 - [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) installed on your own machine
-- Your deployment already pulled from `master`, so it has `docker-compose.tunnel.yml`
+- Your deployment already pulled from `master`, so it has `docker-compose.tunnel.yml`:
+
+  ```
+  gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)" && git pull && ls docker-compose.tunnel.yml'
+  ```
 
 Pulling that file changes nothing on its own. The tunnel is selected by one line in `.env`, and until you add it your deployment runs exactly as it does today.
 
@@ -58,6 +62,15 @@ cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | he
 pwd
 ```
 
+First stop the supervisor. `bwgc-supervise.timer` runs `compose up -d` every
+five minutes, so without this it puts the whole stack back while you are part
+way through — and you will be looking at the token on your other machine when it
+happens:
+
+```
+sudo systemctl stop bwgc-supervise.timer bwgc.service
+```
+
 Now stop everything, while `.env` still describes the stack you are running:
 
 ```
@@ -71,8 +84,8 @@ Confirm nothing is left:
 docker ps
 ```
 
-That should list no containers. If any remain, stop them before continuing —
-they hold the names and ports the new stack needs.
+That should list no containers. If containers reappear on their own a few
+minutes later, the timer is still running — stop it and repeat.
 
 ---
 
@@ -98,9 +111,21 @@ docker-compose up -d
 docker ps
 ```
 
-Three containers: `bitwarden`, `backup`, `cloudflared`. If you see six or seven,
-`down` ran after the edit rather than before it. Take `COMPOSE_FILE` back out of
-`.env`, run `docker-compose down`, put it back, and `up -d` again.
+Three containers: `bitwarden`, `backup`, `cloudflared`.
+
+If you see six or seven, the Caddy services were running when `up -d` ran —
+either `down` came after the edit, or the supervisor restarted them in between.
+To recover, stop them directly rather than through compose, which can no longer
+see them:
+
+```
+docker rm -f proxy ddns countryblock fail2ban
+docker ps
+```
+
+Three again. Do not remove `COMPOSE_FILE` to get compose to stop them: `down`
+would then read the base file set, which has no `cloudflared` in it, and leave
+the tunnel running.
 
 ---
 
@@ -114,22 +139,23 @@ Connections to Cloudflare's edge mean the tunnel is up. Then load your vault in 
 browser and log in from a real client.
 
 Now confirm the instance itself is unreachable, which is the point of the
-exercise:
+exercise. **Leave the instance first** — this needs `gcloud`, which the instance
+does not have, and `$INSTANCE` and `$ZONE`, which are empty there:
 
 ```
+exit
 curl -m 10 http://$(gcloud compute instances describe $INSTANCE --zone $ZONE --format='value(networkInterfaces[0].accessConfigs[0].natIP)')/
 ```
 
-That should time out. If it answers instead, check in this order:
+That should time out. If it answers instead, `docker ps` will show more than
+three containers: Caddy is still running and still holding port 80. Go back to
+Step 4.
 
-1. **`docker ps` shows more than three containers.** Caddy is still running and
-   still holds port 80. Go back to Step 4.
-2. **Three containers, but the address still answers.** The instance still
-   carries its ingress tags — Step 6.
-
-Do not skip the first check. Removing the tags makes the symptom disappear
-either way, so it is easy to conclude the tags were the cause while four
-containers keep running.
+Removing the ingress tags also makes the symptom disappear, which is why it is
+worth checking the container count first — otherwise it is easy to conclude the
+tags were the cause and leave four containers running. With only the three
+tunnel containers, nothing listens on 80 at all and the tags cannot make the
+address answer on their own.
 
 ---
 
@@ -157,6 +183,17 @@ gcloud compute addresses delete NAME --region ${ZONE%-*}
 ```
 
 Leave the instance's ephemeral external address alone. The tunnel dials out, and outbound traffic needs it.
+
+Finally, start the supervisor again — you stopped it in Step 3, and it is what
+restarts a container that stops on its own:
+
+```
+sudo systemctl start bwgc-supervise.timer
+systemctl is-active bwgc-supervise.timer
+```
+
+A reboot would re-enable it anyway, since cloud-init does that on every boot,
+but there is no reason to go unsupervised until then.
 
 ---
 
