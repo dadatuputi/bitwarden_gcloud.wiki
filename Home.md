@@ -12,6 +12,7 @@ Bitwarden, self-hosted on a Google Cloud Always Free `e2-micro`. About an hour t
   - [Fail2ban](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Fail2ban) (Caddy path)
   - [Automatic Restarts](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Automatic-Restarts)
 - Maintenance
+  - [Operations](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Operations)
   - [Switching to a Cloudflare Tunnel](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Switching-to-a-Cloudflare-Tunnel)
   - [Instance Metadata](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Instance-Metadata)
   - [Migrating to a Data Disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk)
