@@ -225,12 +225,15 @@ What you genuinely lose is the long ban: five failures in six hours earning a mu
 
 ---
 
-# Going back
+# Going back to Caddy
 
-Both rules from the forward direction apply here, in reverse. Stop the
-supervisor first, or it restarts the tunnel stack while you are working — Step 6
-started it again, and it fires every five minutes. Then stop the stack **before**
-you remove the lines from `.env`, or `down` reads the base file set, finds no
+Undoing everything above: the tunnel stops, Caddy runs again, and your vault is
+served from the instance as it was before.
+
+The same two rules as Steps 3 and 4 apply, in reverse. Stop the supervisor
+first, or it restarts the tunnel stack while you are working — Step 6 started it
+again, and it fires every five minutes. Then stop the stack **before** you
+remove the lines from `.env`, or `down` reads the base file set, finds no
 `cloudflared` in it, and leaves the tunnel running, still serving the hostname
 you believe you have just closed:
 
