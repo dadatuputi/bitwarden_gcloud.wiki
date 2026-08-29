@@ -12,8 +12,8 @@ Work through the verification steps rather than assuming success, and delete not
 
 > **Just finished the migration?** Your session variables are set and the
 > scripts are downloaded, so start at
-> [Part 1](#part-1--confirm-you-need-this) to confirm the milestone, then
-> [Part 2](#part-2--upgrade).
+> [Part 1](#part-1-confirm-you-need-this) to confirm the milestone, then
+> [Part 2](#part-2-upgrade).
 
 ---
 
@@ -391,7 +391,7 @@ container names, so stop it, then remove the containers:
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo systemctl stop bwgc-supervise.timer bwgc.service'
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker rm -f proxy bitwarden backup fail2ban ddns countryblock 2>/dev/null; true'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker rm -f proxy bitwarden backup fail2ban ddns countryblock cloudflared watchtower 2>/dev/null; true'
 ```
 
 Removing them destroys nothing: the vault lives on the data disk, and on this

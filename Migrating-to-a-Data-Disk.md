@@ -11,9 +11,9 @@ Everything runs in [Cloud Shell](https://shell.cloud.google.com/), which has `gc
 Work through [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup) first. It opens Cloud Shell, sets your project, exports `INSTANCE` and `ZONE`, records your backup encryption key, and downloads the scripts.
 
 The migration also needs backups switched on, because it takes and verifies one
-before it moves anything. `BACKUP` and `BACKUP_ENCRYPTION_KEY` both ship
-commented out, so a deployment that never enabled backups has the container
-present but exited. Check:
+before it moves anything. `BACKUP_ENCRYPTION_KEY` ships commented out, and
+`BACKUP` ships as `local`. A deployment whose `.env` predates that default, or
+that cleared `BACKUP`, has the container present but exited. Check:
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker ps --format "{{.Names}}" | grep -qx backup && echo running || echo NOT running'
@@ -35,16 +35,15 @@ Set what you want on the instance and bring the stack up:
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && grep -q "^BACKUP=" .env || echo "BACKUP=local" >> .env'
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && sed -i "s/^BACKUP_ENV=.*/BACKUP_ENV=true/" .env; grep -q "^BACKUP_ENV=" .env || echo "BACKUP_ENV=true" >> .env'
-gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd ~/bitwarden_gcloud && docker-compose up -d'
 ```
 
-Set every `.env` value before you bring the stack up. The backup container reads
-them when it is created, so a key added afterwards does not reach it and you get
-a plaintext archive while the scripts report it as encrypted.
+Order matters. The backup container reads these values when it is created, so
+anything added after the stack is up does not reach it, and you get a plaintext
+archive while the scripts report it as encrypted.
 
-To encrypt the backup, set a key of your own first. Run this only after
-replacing the value: the archive is encrypted with whatever string you put here,
-and anything printed in this wiki is known to everyone who has read it.
+To encrypt the backup, set a key of your own now. Run this only after replacing
+the value: the archive is encrypted with whatever string you put here, and
+anything printed in this wiki is known to everyone who has read it.
 
 ```
 export MY_BACKUP_KEY='pick-a-long-random-string'
@@ -54,6 +53,13 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command "cd ~/bitwarden_gcloud && gr
 Record that string somewhere you can still reach when this vault is gone, and
 not in this vault. Skip this entirely for an unencrypted backup, which is
 supported.
+
+Only now bring the stack up, so the backup container is created with everything
+set:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd ~/bitwarden_gcloud && docker-compose up -d'
+```
 
 The script checks these before it changes anything. It stops only when there is
 no backup container, and reports the other two so you can decide.

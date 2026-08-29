@@ -152,15 +152,28 @@ gcloud compute instances add-metadata $INSTANCE --zone $ZONE --metadata-from-fil
 gcloud compute instances describe $INSTANCE --zone $ZONE --format='value(metadata.items.user-data)' > user-data.backup
 ```
 
-The new metadata takes effect at the next boot:
+The new metadata takes effect at the next boot. Reboot from inside the guest:
 
 ```
-gcloud compute instances reset $INSTANCE --zone $ZONE
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'sync; sudo systemctl reboot'
 ```
+
+The connection drops and the command exits non-zero. That is the reboot working.
+
+Do not use `gcloud compute instances reset` here. It is a power cycle: it
+neither flushes the page cache nor unmounts, so a file written seconds earlier
+reaches the disk truncated and the `fsck` in `bootcmd` zero-fills the tail. That
+corrupted a vault's `.env` on a real run. `stop` then `start` is graceful but
+releases the instance's ephemeral external address; an in-guest reboot keeps
+it.
 
 ## Removing it
 
-Removing the key leaves the instance without the data-disk mount. The containers then bind to empty directories on the boot disk, and the vault comes up without its database. Remove it only when you are also moving the deployment back onto the boot disk.
+Removing the key leaves the instance without the data-disk mount. What happens
+next depends on `BWGC_RESTART_POLICY` in `.env`. Set to `no`, nothing starts the
+stack at all and the vault does not come back. Unset, Docker starts the
+containers itself against empty directories on the boot disk, and the vault
+comes up without its database. The data on the disk is untouched either way. Remove it only when you are also moving the deployment back onto the boot disk.
 
 ```
 gcloud compute instances remove-metadata $INSTANCE --zone $ZONE --keys user-data

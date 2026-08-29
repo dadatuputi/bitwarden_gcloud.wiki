@@ -38,16 +38,18 @@ the path it printed, not a fixed one:
 gcloud compute instances add-metadata $INSTANCE --zone $ZONE --metadata-from-file user-data=<the path the script printed>
 ```
 
-The new metadata takes effect at the next boot. `reset` is a hard power cycle
-rather than a clean shutdown, so stop the stack first:
+The new metadata takes effect at the next boot. Reboot from inside the guest:
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo systemctl stop bwgc-supervise.timer bwgc.service 2>/dev/null; sync'
-gcloud compute instances reset $INSTANCE --zone $ZONE
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'sync; sudo systemctl reboot'
 ```
 
-`reset` is used here rather than `stop` then `start` because stopping the
-instance releases its ephemeral external address.
+The connection drops and the command exits non-zero. That is the reboot working.
+
+The script prints a `stop` then `start` pair instead. Follow this page rather
+than that output: stopping the instance releases its ephemeral external address.
+Do not use `gcloud compute instances reset` either, which is a power cycle that
+can truncate a file written seconds earlier.
 
 > If you already have `user-data` metadata (you do, if you followed
 > [Installation](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation)
@@ -126,7 +128,15 @@ gcloud compute instances remove-metadata $INSTANCE --zone $ZONE --keys startup-s
 
 # Removal
 
-Regenerate the cloud-config without the timer and reapply it, then reboot.
+There is no supported way to generate this document without the timer. To stop
+the reboots without touching the metadata, disable the unit:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo systemctl disable --now cos-update-reboot.timer'
+```
+
+cloud-init re-enables it on the next boot, so this holds until then. Applying
+staged updates afterwards needs a manual reboot.
 
 Do not delete the `user-data` key on a deployment with a data disk. The same
 document carries the disk mount and `bwgc.service`, and with
