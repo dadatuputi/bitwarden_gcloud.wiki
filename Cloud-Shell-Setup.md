@@ -86,14 +86,25 @@ Copy the value somewhere you can still reach when this vault is gone, and not in
 
 If that prints nothing, no key is set, which is a supported configuration: the
 maintenance scripts will take an unencrypted backup and tell you so. To set
-one, put it in `.env` and bring the stack up:
+one, put it in `.env` and bring the stack up.
+
+Install the `docker-compose` helper first. Container-Optimized OS ships no
+compose binary, and a deployment built before this helper existed has an alias
+instead, which `ssh --command` cannot use. This is safe to run more than once:
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd ~/bitwarden_gcloud && docker-compose up -d'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)" && sh utilities/install-alias.sh'
 ```
 
-The `. ~/.bwgc-compose.sh` prefix is not optional over ssh. See
-[Running compose commands yourself](#running-compose-commands-yourself) below.
+Then:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)" && docker-compose up -d'
+```
+
+The `. ~/.bwgc-compose.sh` prefix is not optional over ssh.
+[Running compose commands yourself](#running-compose-commands-yourself) explains
+why.
 
 The maintenance scripts take a backup and download it into this Cloud Shell
 session. What you get depends on two settings, and neither stops the scripts
@@ -152,14 +163,14 @@ Logged in interactively, it is already there:
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE
-cd ~/bitwarden_gcloud
+cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)"
 docker-compose ps
 ```
 
 Sent as a one-liner, nothing is sourced for you, so source it in the command:
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd ~/bitwarden_gcloud && docker-compose ps'
+gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)" && docker-compose ps'
 ```
 
 Leaving out the `.` prefix gives `docker-compose: command not found`. This is not
@@ -174,7 +185,7 @@ puts it back on the replacement itself, so this is for repairs rather than part
 of the documented upgrade path:
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && sh utilities/install-alias.sh'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)" && sh utilities/install-alias.sh'
 ```
 
 ---
