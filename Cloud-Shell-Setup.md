@@ -16,12 +16,16 @@ This page is the setup those tasks share. Work through it once per session, then
 `/mnt/disks/bwgc/bitwarden_gcloud`, on every deployment built or migrated by this
 wiki. Commands on these pages use that path, and it is the same for everyone.
 
-There is also a `~/bitwarden_gcloud` symlink pointing at it, but do not rely on
-it. `gcloud compute ssh` takes the login name from your local machine rather than
-from your Google account, so connecting from a laptop whose user is `alice` and
-from Cloud Shell as `alice.example` lands in two different home directories on
-the same instance. The symlink exists only in the home of whoever ran the
-install, and is lost whenever a home directory is rebuilt.
+A `~/bitwarden_gcloud` symlink also points at it. `gcloud compute ssh` takes the
+login name from your local machine rather than from your Google account, so
+connecting from a laptop whose user is `alice` and from Cloud Shell as
+`alice.example` lands in two different home directories on the same instance.
+
+Instances carrying the current cloud-config create that symlink in every home
+present at boot, and in any other home the first time someone logs in
+interactively. A login that has never opened a shell, on a home created after
+the last boot, has neither until it does. Commands on these pages use the
+absolute path, so this only matters if you type `~/bitwarden_gcloud` yourself.
 
 Check which one you are:
 
