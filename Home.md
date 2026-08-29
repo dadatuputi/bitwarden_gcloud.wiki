@@ -1,4 +1,4 @@
-Bitwarden, self-hosted on a Google Cloud Always Free `e2-micro`. About an hour to set up, then free to run if you keep egress under 1 GB a month.
+Bitwarden, self-hosted on a Google Cloud Always Free `e2-micro`. About an hour to set up, then free to run if you keep egress under 1 GB a month and away from China, Hong Kong and Australia.
 
 **Start at [Installation](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation).** It walks the whole build and tells you when to detour to the pages below.
 

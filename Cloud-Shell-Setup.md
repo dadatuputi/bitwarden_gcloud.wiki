@@ -84,8 +84,8 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo grep "^BACKUP_ENCRYPTI
 
 Copy the value somewhere you can still reach when this vault is gone, and not into this vault.
 
-If that prints nothing, no key is set, which is a supported configuration.
-the maintenance scripts will take an unencrypted backup and tell you so. To set
+If that prints nothing, no key is set, which is a supported configuration: the
+maintenance scripts will take an unencrypted backup and tell you so. To set
 one, put it in `.env` and bring the stack up:
 
 ```
@@ -182,6 +182,8 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && sh
 # Done
 
 Go back to the page that sent you here:
+
+- [Installation](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation)
 
 - [Migrating to a Data Disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk)
 - [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS)

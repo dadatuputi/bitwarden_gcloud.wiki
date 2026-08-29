@@ -1,6 +1,6 @@
 Bitwarden self-hosted on Google Cloud's Always Free `e2-micro` instance.
 
-> The result is free **unless** you exceed 1 GB of egress per month, or send egress to China, Hong Kong or Australia, which is what `COUNTRIES` in `.env` blocks by default. Choosing a region near you is the main thing that avoids that.
+> The result is free **unless** you exceed 1 GB of egress per month, or send egress to China, Hong Kong or Australia. Choosing a region near you is the main thing that avoids that. On the Caddy path the `countryblock` container blocks those three by default; on the tunnel path it does not run, and Cloudflare's edge is what sees that traffic.
 
 This was originally discussed [here](https://bradford.la/2020/self-host-bitwarden-on-google-cloud).
 
@@ -13,6 +13,10 @@ This was originally discussed [here](https://bradford.la/2020/self-host-bitwarde
 - A free Cloudflare account with that domain on it, and
   [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)
   installed on your own machine. Both are for the default path below.
+- On the Caddy path instead of Cloudflare: an account with a DNS provider that
+  ddclient supports, and its API credentials. You create an A record by hand in
+  Step 9 and DDNS keeps it updated. See
+  [DDNS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/DDNS).
 - An SMTP relay, so the vault can send invitations and password hints and the
   backup can tell you when it fails. See
   [Email Providers](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Email-Providers)
@@ -59,7 +63,7 @@ encrypts vault contents on your device before sending them, so what Cloudflare
 can see is metadata and authentication traffic, not your passwords. If you would
 rather nobody sit in that position, take the Caddy path. It is fully supported.
 
-Steps 0 to 4, 7, 8 and 11 are the same either way. Steps 5, 6, 9 and 10 differ,
+Steps 1 to 4, 7, 8 and 11 are the same either way. Step 0's prerequisites differ, and say which is which. Steps 5, 6, 9 and 10 differ,
 and say so where they do.
 
 Already running on Caddy and want to move? See
@@ -219,13 +223,14 @@ before creating anything:
 gcloud compute firewall-rules list --filter="name~'default-allow-http'"
 ```
 
-Two rules listed means your project has them and you can go to Step 7. Nothing
-listed means they were removed, or the project was created without them. Create
-replacements:
+Both rules listed means your project has them and you can go to Step 7. If
+neither is listed, create both below. If only one is listed, create only the one
+that is missing: `bitwarden-http-ingress` replaces `default-allow-http`, and
+`bitwarden-https-ingress` replaces `default-allow-https`.
 
 ```
-gcloud compute firewall-rules create bitwarden-http-ingress --action allow --target-tags http-server --rules tcp:80
-gcloud compute firewall-rules create bitwarden-https-ingress --action allow --target-tags https-server --rules tcp:443
+gcloud compute firewall-rules create bitwarden-http-ingress --action allow --target-tags http-server --rules tcp:80 --source-ranges 0.0.0.0/0
+gcloud compute firewall-rules create bitwarden-https-ingress --action allow --target-tags https-server --rules tcp:443 --source-ranges 0.0.0.0/0
 ```
 
 Confirm with `gcloud compute firewall-rules list --filter='name~bitwarden'`.
@@ -249,9 +254,12 @@ gcloud compute ssh $INSTANCE --zone $ZONE
 > sudo blkid /dev/disk/by-id/google-bwgc-data
 > ```
 >
-> No output means the disk is blank and you can format it. Output naming a
-> filesystem means your vault is on there. Skip the `mkfs` line and run only the
-> `mkdir`, `mount` and `chown` below.
+> No output means the disk is blank and you can format it.
+>
+> Output naming a filesystem means your vault is already on that disk, and
+> cloud-init mounted it at boot. Run nothing in this step. Confirm with
+> `df -h /mnt/disks/bwgc`, then go straight to Step 10: your deployment and your
+> `.env` are still on the disk, and Steps 8 and 9 would overwrite both.
 
 The disk is attached but blank. Format it once:
 
@@ -283,6 +291,7 @@ the only manual step.
 ```
 cd /mnt/disks/bwgc
 git clone https://github.com/dadatuputi/bitwarden_gcloud.git
+ln -sfn /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud
 cd bitwarden_gcloud
 ```
 
@@ -295,7 +304,7 @@ docker-compose version
 ```
 
 ```
-Docker Compose version v5.4.0
+Docker Compose version v2.36.1
 ```
 
 The exact version will differ. Compose comes from the `docker:cli` image, which
@@ -376,6 +385,13 @@ pointing at that address. Confirm it resolves before Step 10:
 dig +short vault.example.com
 ```
 
+Then go back to the instance for the rest of this step:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE
+cd /mnt/disks/bwgc/bitwarden_gcloud
+```
+
 That address is ephemeral. Google issues a new one whenever the instance is
 fully shut down, and the vault stays unreachable until the record catches up.
 DDNS is what updates the record for you, which is why it is required on this
@@ -393,8 +409,8 @@ DDNS credentials go in `ddns/ddclient.conf`, not here.
 
 ## Both paths
 
-Restrict the file. It holds your admin token, your backup encryption key, and on
-the tunnel path the tunnel token as well:
+On the instance, in the deployment directory. Restrict the file. It holds your backup encryption key, your SMTP password, and
+on the tunnel path the tunnel token as well:
 
 ```
 chmod 600 .env
@@ -452,7 +468,13 @@ it should not be on this path. Check its tags:
 gcloud compute instances describe $INSTANCE --zone $ZONE --format='value(tags.items)'
 ```
 
-Remove `http-server` and `https-server` if they are listed.
+Remove them if they are listed:
+
+```
+gcloud compute instances remove-tags $INSTANCE --zone $ZONE --tags http-server,https-server
+```
+
+Then re-run the `curl` above. It should fail to connect.
 
 ## Caddy path
 
@@ -462,8 +484,15 @@ Watch Caddy negotiate a Let's Encrypt certificate:
 docker-compose logs -f proxy
 ```
 
-Then visit your `DOMAIN` in a browser. If something is wrong, the logs are the
-place to look.
+Wait for a line naming your hostname and reporting a certificate obtained. Until
+then Caddy is still negotiating and the site will not load.
+
+If the log repeats challenge failures instead, your A record has not propagated
+yet. Check it from Cloud Shell with `dig +short vault.example.com` before you
+restart anything: every failed challenge counts against Let's Encrypt's rate
+limit, so do not loop on it.
+
+Then visit your `DOMAIN` in a browser.
 
 ---
 
@@ -486,10 +515,12 @@ vault.
 
 ## Failure alerts
 
+Run the checks below back in Cloud Shell, not on the instance. `exit` first if
+you are still connected.
+
 Two failures in this stack are silent by default: a backup that stops running,
 and an OS milestone that leaves support. Both are checked weekly and e-mailed to
-you, using the SMTP settings already in `.env`. Both are already configured, so
-this is a confirmation rather than a change.
+you, using the SMTP settings already in `.env`.
 
 - [Configure Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup), covering how the backup runs and what it contains
 
@@ -514,15 +545,15 @@ deployment built before this page attached it. That script prints a cloud-config
 and the command to apply it, and it runs from Cloud Shell, never on the
 instance, where nothing it writes would survive a reboot.
 
-That prints a cloud-config and the command to apply it. See
+See
 [Automatic Restarts](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Automatic-Restarts).
 
 ---
 
 # Optional configuration
 
-- [Fail2ban](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Fail2ban)
-- [Country-wide blocking](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Countryblock)
+- [Fail2ban](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Fail2ban) (Caddy path)
+- [Country-wide blocking](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Countryblock) (Caddy path)
 
 ---
 
