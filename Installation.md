@@ -288,9 +288,8 @@ required on **both** paths:
 
 Create the tunnel and read out its token.
 
-These four commands are the only ones on this page that do not run in Cloud
-Shell. `cloudflared tunnel login` opens a browser, so run them **on your own
-machine**, with
+Run these four **on your own machine**, not in Cloud Shell and not on the
+instance: `cloudflared tunnel login` opens a browser. You will need
 [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)
 installed. The login is a browser step, once, like `gcloud auth login`. The
 token the last command prints is what you carry back — copy it, and paste it
@@ -344,6 +343,11 @@ chmod 600 .env
 docker-compose up -d
 ```
 
+If this fails with `Conflict. The container name "/proxy" is already in use`,
+cloud-init got there first — it starts the stack itself once a deployment
+exists, and on a fast run you can arrive during that. Run the same command again
+and it completes.
+
 Check you got the stack you meant. On the tunnel path this lists three services;
 on the Caddy path, six:
 
@@ -395,7 +399,13 @@ Two failures in this stack are silent by default: a backup that stops running,
 and an OS milestone that leaves support. Both are checked weekly and e-mailed to
 you, using the SMTP settings already in `.env`.
 
-- [Configure Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup) — set `BACKUP_SCHEDULE` and `BACKUP_EMAIL_NOTIFY=true`, and the same job reports when a backup has not run or the milestone is withdrawn
+- [Configure Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup) — how the backup runs and what it contains
+
+`.env.template` already ships `BACKUP_SCHEDULE=0 0 * * *` and
+`BACKUP_EMAIL_NOTIFY=true` uncommented, so this is a confirmation rather than a
+change. Check both, along with `BACKUP_EMAIL_TO`, in the `.env` you wrote in
+Step 9 — the same job reports when a backup has not run and when your OS
+milestone leaves support.
 
 The OS update timer, which reboots into staged updates within your milestone, is
 **already installed** — it is part of the `user-data` you attached in Step 5.
@@ -405,10 +415,12 @@ Confirm rather than install:
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'systemctl list-timers cos-update-reboot.timer --no-pager'
 ```
 
-You should see a next run time. `utilities/install-cos-update-reboot.sh` exists
-for adding the timer to a deployment built before this page attached it, and it
-runs from Cloud Shell — never on the instance, where nothing it writes would
-survive a reboot.
+You should see a next run time.
+
+`utilities/install-cos-update-reboot.sh` exists for adding the timer to a
+deployment built before this page attached it. That script prints a cloud-config
+and the command to apply it, and it runs from Cloud Shell — never on the
+instance, where nothing it writes would survive a reboot.
 
 That prints a cloud-config and the command to apply it. See
 [Automatic Restarts](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Automatic-Restarts).

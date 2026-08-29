@@ -227,13 +227,16 @@ What you genuinely lose is the long ban: five failures in six hours earning a mu
 
 # Going back
 
-Same ordering rule, in reverse. Stop the stack **before** you remove the lines
-from `.env`, or `down` reads the base file set, finds no `cloudflared` in it, and
-leaves the tunnel running — still serving the hostname you believe you have just
-closed:
+Both rules from the forward direction apply here, in reverse. Stop the
+supervisor first, or it restarts the tunnel stack while you are working — Step 6
+started it again, and it fires every five minutes. Then stop the stack **before**
+you remove the lines from `.env`, or `down` reads the base file set, finds no
+`cloudflared` in it, and leaves the tunnel running, still serving the hostname
+you believe you have just closed:
 
 ```
 cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)"
+sudo systemctl stop bwgc-supervise.timer bwgc.service
 . ~/.bwgc-compose.sh
 docker-compose down
 docker ps
@@ -247,8 +250,24 @@ docker-compose up -d
 docker ps
 ```
 
-Six containers, including `proxy`. You will also need the firewall rules and the
-ingress tags again, and a DNS record pointing at the instance, since the CNAME
-now points at a tunnel you are no longer running.
+Six containers, including `proxy`, and no `cloudflared` in `docker ps -a` at all.
+If it is still listed, the supervisor restarted the tunnel stack before you ran
+`down`. Remove it directly, since compose can no longer see it:
+
+```
+docker rm -f cloudflared
+```
+
+Then start the supervisor again, so a container that stops on its own comes
+back:
+
+```
+sudo systemctl start bwgc-supervise.timer
+systemctl is-active bwgc-supervise.timer
+```
+
+You will also need the firewall rules and the ingress tags again, and a DNS
+record pointing at the instance, since the CNAME now points at a tunnel you are
+no longer running.
 
 Nothing about your vault data depends on which path you are on.
