@@ -11,6 +11,30 @@ This page is the setup those tasks share. Work through it once per session, then
 
 ---
 
+# Where the deployment lives
+
+`/mnt/disks/bwgc/bitwarden_gcloud`, on every deployment built or migrated by this
+wiki. Commands on these pages use that path, and it is the same for everyone.
+
+There is also a `~/bitwarden_gcloud` symlink pointing at it, but do not rely on
+it. `gcloud compute ssh` takes the login name from your local machine rather than
+from your Google account, so connecting from a laptop whose user is `alice` and
+from Cloud Shell as `alice.example` lands in two different home directories on
+the same instance. The symlink exists only in the home of whoever ran the
+install, and is lost whenever a home directory is rebuilt.
+
+Check which one you are:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'whoami; ls -d /home/*/bitwarden_gcloud 2>/dev/null'
+```
+
+Deployments that predate the data disk are at `~/bitwarden_gcloud` instead, and
+[Migrating to a Data Disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk)
+moves them.
+
+---
+
 # Step 1. Open Cloud Shell
 
 Go to [shell.cloud.google.com](https://shell.cloud.google.com/) and wait for the prompt.
@@ -79,7 +103,7 @@ Replace the two values with what the previous command showed.
 # Step 4. Record your backup encryption key
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo grep "^BACKUP_ENCRYPTION_KEY=" $(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)/.env'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo grep "^BACKUP_ENCRYPTION_KEY=" /mnt/disks/bwgc/bitwarden_gcloud/.env'
 ```
 
 Copy the value somewhere you can still reach when this vault is gone, and not into this vault.
@@ -93,13 +117,13 @@ compose binary, and a deployment built before this helper existed has an alias
 instead, which `ssh --command` cannot use. This is safe to run more than once:
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)" && sh utilities/install-alias.sh'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd /mnt/disks/bwgc/bitwarden_gcloud && sh utilities/install-alias.sh'
 ```
 
 Then:
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)" && docker-compose up -d'
+gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd /mnt/disks/bwgc/bitwarden_gcloud && docker-compose up -d'
 ```
 
 The `. ~/.bwgc-compose.sh` prefix is not optional over ssh.
@@ -163,14 +187,14 @@ Logged in interactively, it is already there:
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE
-cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)"
+cd /mnt/disks/bwgc/bitwarden_gcloud
 docker-compose ps
 ```
 
 Sent as a one-liner, nothing is sourced for you, so source it in the command:
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)" && docker-compose ps'
+gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd /mnt/disks/bwgc/bitwarden_gcloud && docker-compose ps'
 ```
 
 Leaving out the `.` prefix gives `docker-compose: command not found`. This is not
@@ -185,7 +209,7 @@ puts it back on the replacement itself, so this is for repairs rather than part
 of the documented upgrade path:
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)" && sh utilities/install-alias.sh'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd /mnt/disks/bwgc/bitwarden_gcloud && sh utilities/install-alias.sh'
 ```
 
 ---

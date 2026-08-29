@@ -1,10 +1,10 @@
 Running a deployment day to day: secrets, updates, backups, log growth and the checks that tell you when something has stopped.
 
-Everything here runs on the instance, in the deployment directory, unless it says otherwise:
+Everything here runs on the instance, in `/mnt/disks/bwgc/bitwarden_gcloud`, unless it says otherwise:
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE
-cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)"
+cd /mnt/disks/bwgc/bitwarden_gcloud
 . ~/.bwgc-compose.sh
 ```
 

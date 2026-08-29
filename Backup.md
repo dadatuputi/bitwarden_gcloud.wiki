@@ -104,7 +104,7 @@ gcloud compute ssh $INSTANCE --zone $ZONE
 Then, from the deployment directory:
 
 ```
-cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)"
+cd /mnt/disks/bwgc/bitwarden_gcloud
 . ~/.bwgc-compose.sh
 sudo systemctl stop bwgc-supervise.timer 2>/dev/null
 ls -t bitwarden/backups/

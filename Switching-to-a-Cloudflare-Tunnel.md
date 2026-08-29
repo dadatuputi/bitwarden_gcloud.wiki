@@ -31,7 +31,7 @@ A free account with your domain on it, and [cloudflared](https://developers.clou
 Your deployment pulled from `master`, so it has `docker-compose.tunnel.yml`:
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)" && git pull && ls docker-compose.tunnel.yml'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd /mnt/disks/bwgc/bitwarden_gcloud && git pull && ls docker-compose.tunnel.yml'
 ```
 
 Pulling that file changes nothing on its own. The tunnel is selected by one line in `.env`, and until you add it your deployment runs exactly as it does today.
@@ -62,12 +62,12 @@ Connect, and go to the deployment. It is on the data disk if you have migrated, 
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE
-cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)"
+cd /mnt/disks/bwgc/bitwarden_gcloud
 pwd -P
 test -f /etc/systemd/system/bwgc-supervise.timer && echo "supervisor present" || echo "no supervisor"
 ```
 
-Branch on that last line, not on the path. A deployment with a data disk has both paths, because it leaves `~/bitwarden_gcloud` as a symlink to the disk, so the path tells you nothing.
+Branch on that last line. The deployment path is the same either way and tells you nothing about whether the supervisor is installed.
 
 If it printed `supervisor present`, stop the supervisor first. `bwgc-supervise.timer` runs `compose up -d` every five minutes, so without this it puts the whole stack back while you are part way through:
 
@@ -260,7 +260,7 @@ Connect to the instance. Step 6 left you in Cloud Shell:
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE
-cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)"
+cd /mnt/disks/bwgc/bitwarden_gcloud
 sudo systemctl stop bwgc-supervise.timer bwgc.service
 . ~/.bwgc-compose.sh
 docker-compose down
@@ -329,7 +329,7 @@ Then reconnect and bring Caddy up:
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE
-cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)"
+cd /mnt/disks/bwgc/bitwarden_gcloud
 . ~/.bwgc-compose.sh
 docker-compose up -d
 docker ps

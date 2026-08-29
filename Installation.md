@@ -298,11 +298,13 @@ the only manual step.
 
 # Step 8. Install the project onto the data disk
 
+The deployment lives at `/mnt/disks/bwgc/bitwarden_gcloud`, which is the path every other page uses. The symlink below is a convenience in your own home directory; it is not created for anyone who connects under a different login name.
+
 ```
 cd /mnt/disks/bwgc
 git clone https://github.com/dadatuputi/bitwarden_gcloud.git
 ln -sfn /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud
-cd bitwarden_gcloud
+cd /mnt/disks/bwgc/bitwarden_gcloud
 ```
 
 Set up the `docker-compose` alias:

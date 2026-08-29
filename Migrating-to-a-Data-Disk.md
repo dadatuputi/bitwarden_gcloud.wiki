@@ -10,6 +10,23 @@ Everything runs in [Cloud Shell](https://shell.cloud.google.com/), which has `gc
 
 Work through [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup) first. It opens Cloud Shell, sets your project, exports `INSTANCE` and `ZONE`, records your backup encryption key, and downloads the scripts.
 
+## Confirm gcloud reaches your deployment
+
+A pre-migration deployment sits in a home directory, and `gcloud compute ssh`
+takes the login name from your local machine rather than from your Google
+account. Connecting from a different machine than the one that installed lands
+in a different home, where `~/bitwarden_gcloud` does not exist:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'whoami; ls -d ~/bitwarden_gcloud 2>/dev/null || ls -d /home/*/bitwarden_gcloud 2>/dev/null'
+```
+
+The path printed must be under the home of the user `whoami` reports. If it
+names a different user, run this page and the script from the machine that
+installed, or the commands below will not find the deployment.
+
+---
+
 The migration also needs backups switched on, because it takes and verifies one
 before it moves anything. `BACKUP_ENCRYPTION_KEY` ships commented out, and
 `BACKUP` ships as `local`. A deployment whose `.env` predates that default, or
