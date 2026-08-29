@@ -1,6 +1,6 @@
 The `backup` container takes a scheduled archive of your vault and can keep it on the instance, mail it to you, or sync it to cloud storage. It is configured in `.env`, under Bitwarden Backup Options.
 
-Nothing runs until you set `BACKUP`. It ships unset.
+`.env.template` ships `BACKUP=local`, which keeps archives on the instance. Clearing it stops backups entirely.
 
 When a `BACKUP` method is enabled in `.env`, backup will run on a regular interval (daily at midnight by default) and keep 30 days (default) of backups in the `bitwarden/backups` directory (`/data/backups` seen from inside the `backup` container, which is the form `docker exec` commands use). The script will back up the following resources (based on [this documentation](https://github.com/dani-garcia/vaultwarden/wiki/Backing-up-your-vault)):
 
@@ -31,7 +31,7 @@ This backup method uses the SMTP settings provided to Bitwarden, so ensure that 
 
 # Bitwarden Rclone Backups
 
-This method is more powerful and a better option for users with large backups. To configure rclone, either provide a working configuration file at bitwarden/rclone.conf or create one using the following command from your instance shell while bitwarden is running:
+This method is more powerful and a better option for users with large backups. To configure rclone, either provide a working configuration file at `bitwarden/rclone/rclone.conf` or create one using the following command from your instance shell while bitwarden is running:
 
 `sudo docker exec -it backup ash -c 'rclone config --config $BACKUP_RCLONE_CONF'`
 
@@ -76,7 +76,7 @@ this vault. An archive encrypted with a key you have lost is not a backup.
 instance:
 
 ```
-docker exec backup sh -c 'openssl enc -d -aes256 -salt -pbkdf2 -pass pass:"$BACKUP_ENCRYPTION_KEY" -in /data/backups/<filename>.tar.gz.aes256 -out /tmp/backup.tar.gz'
+docker exec backup sh -c 'openssl enc -d -aes256 -salt -pbkdf2 -pass env:BACKUP_ENCRYPTION_KEY -in /data/backups/<filename>.tar.gz.aes256 -out /data/backups/decrypted.tar.gz'
 ```
 
 > **Lost the whole data disk?** Restoring a backup is only part of it. You also
@@ -94,7 +94,14 @@ not mount the Docker socket, so it cannot confirm vaultwarden is stopped, and it
 refuses rather than overwrite a live database. Passing the variable is how you
 assert that you stopped it yourself.
 
-On the instance, from the deployment directory:
+Connect to the instance first, with `INSTANCE` and `ZONE` set as in
+[Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup):
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE
+```
+
+Then, from the deployment directory:
 
 ```
 cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)"
@@ -102,6 +109,11 @@ cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | he
 sudo systemctl stop bwgc-supervise.timer 2>/dev/null
 ls -t bitwarden/backups/
 ```
+
+The restore writes an archive of the current state into `bitwarden/backups/`
+before it changes anything, so picking the wrong file is recoverable. With
+`BACKUP_ENV=true` it also writes the archive's `.env` to `bitwarden/.env.restored`
+rather than over your live one.
 
 Pick a filename from that listing, then:
 

@@ -187,17 +187,30 @@ is already offline.
 | Prompt | When | What it means |
 |---|---|---|
 | `Proceed?` | immediately | The plan from Step 5. Already answered. |
+| `Continue with no network tags?` | before anything is stopped, vault still serving | Your instance carries no `http-server` / `https-server` tags, so the replacement would serve only on localhost. Answer `n` and fix the tags first, unless you are on the tunnel path where no tags is correct. |
 | `Delete ... now, before the replacement exists?` | after the stack is stopped and the data disk detached | Destroys the old instance so only one boot disk exists at a time. Your data is on the detached disk and in the backup from Step 6. |
 
-| `Continue with no network tags?` | before anything is stopped | Your instance carries no `http-server` / `https-server` tags, so the replacement would serve only on localhost. Answer `n` and fix the tags first, unless you are on the tunnel path where no tags is correct. |
+Answering `n` at the delete prompt stops the run with the old instance shut down
+and the data disk detached. Nothing is lost, but the vault stays offline and
+re-running does not fix it, because the script cannot ssh into a stopped
+instance. Put it back by hand:
+
+```
+gcloud compute instances attach-disk $INSTANCE --disk bwgc-data --device-name bwgc-data --zone $ZONE
+gcloud compute instances start $INSTANCE --zone $ZONE
+```
+
+Confirm `df -h /mnt/disks/bwgc` and `docker ps`, then start again from Step 4
+when you are ready.
 
 Others appear depending on your deployment, including
 `Continue without a local copy?` and `Continue and let the external IP change?`.
 Read each one rather than assuming it is the delete prompt.
 
-All read `[y/N]` and default to no, so each needs a typed `y`. Between the first
-and the delete prompt the vault is down and the script waits indefinitely, so do
-not walk away here.
+All read `[y/N]` and default to no, so each needs a typed `y`. The vault keeps
+serving until immediately before the delete prompt, so answering `n` at the tags
+or IP prompt costs nothing. From the delete prompt onward the vault is down and
+the script waits indefinitely, so do not walk away there.
 
 Then it runs. The script stops the stack, detaches the data disk, **deletes the old instance**, then creates the replacement with the disk attached from first boot.
 
@@ -334,8 +347,11 @@ still attached to the new instance. Nothing to do is the normal outcome.
 
 # Rollback
 
-If the new milestone misbehaves, run the same swap against the previous
-family. Give the replacement an explicit name. By this point `$INSTANCE` is the
+If the new milestone misbehaves, build another instance on the previous family.
+This is not a way back to the instance you deleted. It is the same one-way swap
+run again, and it deletes the current instance and its boot disk exactly as
+before, with the same prompts and the same backup. Stay at the keyboard for
+Step 7's prompts, and work through Steps 9 to 15 afterwards. Give the replacement an explicit name. By this point `$INSTANCE` is the
 suffixed one, and without `--new-instance` you get names like
 `bitwarden-129-125`:
 
@@ -495,8 +511,20 @@ exit
 
 Create a replacement disk. Use **the name you used before**, which the migration
 page's `--disk-name` documents and which defaults to `bwgc-data`. If the old disk
-still exists, which is a detach rather than a deletion, either reattach that one instead
-of creating anything, or pick a new name and use it consistently below:
+still exists, stop. Do not reattach it and do not reuse the name here. The
+migration rsyncs `~/bitwarden_gcloud` onto the disk with `--delete`, and by this
+point that path is a symlink to the restored copy, so pointing it at a disk that
+still holds a vault replaces that vault with the restore. Attach the surviving
+disk read-only somewhere else and look at it first:
+
+```
+gcloud compute instances attach-disk $INSTANCE --disk bwgc-data --device-name bwgc-data --zone $ZONE --mode ro
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo mkdir -p /mnt/check && sudo mount -o ro /dev/disk/by-id/google-bwgc-data /mnt/check && ls -l /mnt/check/bitwarden_gcloud/bitwarden/db.sqlite3'
+```
+
+If that database is newer than your archive you do not need this recovery: detach
+it and run the upgrade against that disk instead. Create a new disk below only if
+the old one is genuinely gone:
 
 ```
 export DATA_DISK=bwgc-data

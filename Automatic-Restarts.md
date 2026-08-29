@@ -126,6 +126,11 @@ gcloud compute instances remove-metadata $INSTANCE --zone $ZONE --keys startup-s
 
 # Removal
 
-Remove the `user-data` metadata key, or regenerate the cloud-config without the
-timer, then reboot. The host simply stops rebooting itself. No container or
-vault data is affected.
+Regenerate the cloud-config without the timer and reapply it, then reboot.
+
+Do not delete the `user-data` key on a deployment with a data disk. The same
+document carries the disk mount and `bwgc.service`, and with
+`BWGC_RESTART_POLICY=no` in `.env` Docker starts nothing either, so removing it
+leaves the next boot with no mounted vault and nothing to start the stack. The
+data on the disk is untouched, but the vault does not come back until the
+metadata is restored.

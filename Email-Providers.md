@@ -15,12 +15,16 @@ SMTP_PASSWORD=<your relay password>
 
 Test it once the stack is up, from the instance:
 
+The check mails only when it finds a problem, so force one by asking for a
+backup newer than any that exists:
+
 ```
-docker exec backup ash /backup.sh check
+docker exec -e CHECK_STATE_FILE=/tmp/check-test -e BACKUP_MAX_AGE_DAYS=0 backup ash /backup.sh check
 ```
 
-That sends the weekly status message immediately, so a message arriving means
-the settings work.  
+Mail titled "action needed" means the settings work. `Status check passed` with
+no mail means the check found nothing to report, not that mail failed.
+`BACKUP_EMAIL_NOTIFY=true` must be set for anything to send.  
 
 * [Mailgun](https://www.mailgun.com/pricing/) provides 100 emails daily with a custom domain
 * [Mailersend](https://www.mailersend.com/pricing) allows 500 free emails monthly with a custom domain

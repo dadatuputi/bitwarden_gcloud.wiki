@@ -2,9 +2,9 @@ Moving an existing Caddy deployment onto a Cloudflare Tunnel. Your vault data is
 
 Afterwards the instance opens no ports, holds no certificate, and has no DNS record of its own. Four containers stop running: `proxy`, `ddns`, `countryblock` and `fail2ban`. A tunnel gives each of them nothing to do.
 
-Your vault is unreachable while you work. It goes down when you stop the stack and comes back when the tunnel is serving, normally under ten minutes. Do not start this while someone else is mid-session.
+Your vault is unreachable from the moment you stop the stack in Step 2 until DNS moves in Step 4, plus however long resolvers hold the old A record. Budget fifteen minutes. Do not start this while someone else is mid-session.
 
-You do not have to do this at all. The Caddy path is fully supported. Read [How your vault is reached](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation#how-your-vault-is-reached) first, in particular that Cloudflare terminates TLS at its edge on this path.
+You do not have to do this at all. The Caddy path is fully supported. Read [How your vault is reached](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation#how-your-vault-is-reached) first, in particular that on the tunnel path Cloudflare terminates TLS at its edge.
 
 ---
 
@@ -63,16 +63,19 @@ Connect, and go to the deployment. It is on the data disk if you have migrated, 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE
 cd "$(ls -d /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud 2>/dev/null | head -1)"
-pwd
+pwd -P
+systemctl list-unit-files bwgc-supervise.timer >/dev/null 2>&1 && echo migrated || echo "no data disk"
 ```
 
-If `pwd` printed a path under `/mnt/disks/bwgc`, stop the supervisor first. `bwgc-supervise.timer` runs `compose up -d` every five minutes, so without this it puts the whole stack back while you are part way through:
+Branch on that last word, not on the path. A migrated deployment has both paths, because the migration leaves `~/bitwarden_gcloud` as a symlink to the data disk.
+
+If it printed `migrated`, stop the supervisor first. `bwgc-supervise.timer` runs `compose up -d` every five minutes, so without this it puts the whole stack back while you are part way through:
 
 ```
 sudo systemctl stop bwgc-supervise.timer bwgc.service
 ```
 
-If `pwd` printed a path under your home directory, you have not migrated to a data disk. Skip that command: those units only exist on a migrated deployment, and you would get `Unit bwgc-supervise.timer not loaded`. Docker's own restart policy brings containers back instead, and `docker-compose down` stops that too.
+If it printed `no data disk`, skip that command. Those units do not exist on your deployment, and Docker's own restart policy brings containers back instead, which `docker-compose down` also stops.
 
 Now stop everything, while `.env` still describes the stack you are running:
 
@@ -120,7 +123,7 @@ docker-compose logs --tail 30 cloudflared
 
 Lines about registered connections mean the tunnel is up. Your hostname still points at the instance at this stage, so the vault is still down. Step 4 is what brings it back.
 
-If `docker ps` shows more than three, the Caddy services were running when `up -d` ran. Stop them directly, since compose can no longer see them:
+If `docker ps` lists any of `proxy`, `ddns`, `countryblock` or `fail2ban`, they were running when `up -d` ran. Stop them directly, since compose can no longer see them:
 
 ```
 docker rm -f proxy ddns countryblock fail2ban
@@ -163,7 +166,7 @@ curl -m 10 http://$(gcloud compute instances describe $INSTANCE --zone $ZONE --f
 
 That should fail to connect. Both `Connection refused` and a timeout mean nothing is listening, and which one you get depends on whether the ingress tags are still in place.
 
-If it returns a page, a redirect, or any HTTP status, Caddy is still running. Run `docker ps` before changing anything else: more than three containers means the Caddy services survived, and you should go back to Step 3. Do not remove the ingress tags to make the symptom go away, because that hides it and leaves four containers running.
+If it returns a page, a redirect, or any HTTP status, Caddy is still running. Run `docker ps` before changing anything else: any of `proxy`, `ddns`, `countryblock` or `fail2ban` still listed means the Caddy services survived, and you should go back to Step 3. Do not remove the ingress tags to make the symptom go away, because that hides it and leaves four containers running.
 
 ---
 
@@ -212,7 +215,7 @@ A reboot would re-enable it anyway, since cloud-init does that on every boot, bu
 | Failed-login bans | `fail2ban`, via iptables | Vaultwarden's own rate limiting |
 | Country blocking | `countryblock`, via iptables | Cloudflare WAF, if you want it |
 
-`EMAIL` is now unused. It was only ever Caddy's ACME contact. Your `SMTP_*` settings still matter: Vaultwarden sends invitations and password hints with them, and the backup container uses them for failure notices and the weekly status check.
+`EMAIL` does nothing on the tunnel path, but leave it in `.env`. Caddy still needs it, the Caddyfile fails to parse when it is empty, and clearing it now would stop `proxy` from starting if you ever go back. Your `SMTP_*` settings still matter: Vaultwarden sends invitations and password hints with them, and the backup container uses them for failure notices and the weekly status check.
 
 ## fail2ban
 
@@ -233,7 +236,7 @@ Two optional additions at the Cloudflare edge, neither required. Follow Cloudfla
 
 Undoing everything above: the tunnel stops, Caddy runs again, and your vault is served from the instance as it was before.
 
-The same two rules as Steps 2 and 3 apply, in reverse. Stop the supervisor first, then stop the stack **before** you remove the lines from `.env`. Remove them first and `down` reads the base file set, finds no `cloudflared` in it, and leaves the tunnel running, still serving the hostname you believe you have just closed.
+The same two rules from Steps 2 and 3 apply here, and in the same order: stop the supervisor first, then stop the stack, and only then remove the lines from `.env`. Remove them first and `down` reads the base file set, finds no `cloudflared` in it, and leaves the tunnel running, still serving the hostname you believe you have just closed.
 
 Delete the tunnel CNAME in the Cloudflare dashboard before you start, so `ddns` can put an A record back at that name.
 
@@ -248,7 +251,7 @@ docker-compose down
 docker ps
 ```
 
-Skip the `systemctl` line if you never migrated to a data disk, as in Step 2.
+Skip the `systemctl` line if the check in Step 2 printed `no data disk`.
 
 `docker ps` should list nothing. Now remove `COMPOSE_FILE` and `TUNNEL_TOKEN` from `.env`.
 
@@ -279,7 +282,7 @@ docker-compose up -d
 docker ps
 ```
 
-Six containers, including `proxy`, and no `cloudflared` in `docker ps -a` at all. If it is still listed, the supervisor restarted the tunnel stack before you ran `down`. Remove it directly, since compose can no longer see it:
+Six containers, including `proxy`, and no `cloudflared` in `docker ps -a` at all. If it is still listed, the supervisor ran `up -d` between your `down` and your edit to `.env`, so it started the tunnel stack again. Confirm `systemctl is-active bwgc-supervise.timer` reports `inactive` before going on. Remove it directly, since compose can no longer see it:
 
 ```
 docker rm -f cloudflared

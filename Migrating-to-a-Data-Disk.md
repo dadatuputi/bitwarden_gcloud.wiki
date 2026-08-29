@@ -24,7 +24,7 @@ One setting is required, and two more decide what the backup is worth to you:
 | Setting | Required | What it changes |
 |---|---|---|
 | `BACKUP` | **yes**, `local` is enough | Names a method, not a boolean. Without it there is no backup container and no backup. The [Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup) page covers `email` and `rclone`. |
-| `BACKUP_ENCRYPTION_KEY` | no | Set, the archive and the copy downloaded to Cloud Shell are encrypted with it, so record it somewhere else or they cannot be opened. Unset, both are plain `tar.gz` holding your vault: still a working backup, but treat the files as secrets. |
+| `BACKUP_ENCRYPTION_KEY` | no | Set, the archive and the copy downloaded to Cloud Shell are encrypted with it, so record it somewhere else or they cannot be opened. Unset, both are plain `tar.gz` holding your vault: still a working backup, but treat the files as secrets. Set it before bringing the stack up. |
 | `BACKUP_ENV` | no | Ships `true`, so `.env` is inside the archive and a restore brings your settings back. Because `.env` holds your admin token and SMTP password, pair it with `BACKUP_ENCRYPTION_KEY` or the archive is a plain `tar.gz` containing both. Set to `false` and the archive holds the database only. |
 
 Only the first stops the script. It prints which of the other two you have
@@ -37,6 +37,10 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && gr
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && sed -i "s/^BACKUP_ENV=.*/BACKUP_ENV=true/" .env; grep -q "^BACKUP_ENV=" .env || echo "BACKUP_ENV=true" >> .env'
 gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd ~/bitwarden_gcloud && docker-compose up -d'
 ```
+
+Set every `.env` value before you bring the stack up. The backup container reads
+them when it is created, so a key added afterwards does not reach it and you get
+a plaintext archive while the scripts report it as encrypted.
 
 To encrypt the backup, set a key of your own first. Run this only after
 replacing the value: the archive is encrypted with whatever string you put here,
@@ -92,6 +96,11 @@ Type `y`.
 The run takes 10 to 20 minutes and your vault is offline for most of it. Along
 the way the script:
 
+- takes a backup through the `backup` container, verifies the archive contains
+  `db.sqlite3`, and downloads it into `bwgc-backups/` beside the script, printing
+  the path and size. Keep that file until you have logged in at Step 6.
+- formats the new disk as ext4. It will not reformat a disk that already carries
+  a filesystem.
 - deletes every Docker image not currently in use, then re-pulls the one it needs
 - empties `bitwarden/bitwarden.log`
 - stops the whole stack for the copy, and leaves it stopped until the reboot
@@ -152,7 +161,14 @@ Enter aborts the run rather than continuing. To go on you have to type `y`.
 
 Aborting at `Proceed?` is harmless. Nothing has been changed yet.
 
-After that it is not. By the time the script asks
+After that, what an abort costs depends on which prompt you are at.
+
+| Abort at | State it leaves |
+|---|---|
+| `Proceed?` | Nothing changed. |
+| `Continue with a NN GB data disk?` or `Use a NN GB data disk?` | Vault running, backup already downloaded, no disk created. Re-run when you have decided. |
+| `Replace the user-data metadata?` | Vault stopped, copy already on the disk. Re-run and the script offers to finish the interrupted migration. |
+| `Reboot ... to prove the mount survives?` | Vault stopped, everything else done. Re-running will not help. Reboot by hand, below. | By the time the script asks
 `Reboot ... to prove the mount survives?` it has already stopped the stack,
 copied your vault to the data disk, written `BWGC_RESTART_POLICY=no` and
 replaced the instance metadata. Aborting there leaves the vault **stopped**, and
