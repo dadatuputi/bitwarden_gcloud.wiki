@@ -1,4 +1,4 @@
-Bitwarden, self-hosted on a Google Cloud Always Free `e2-micro`. About an hour to set up, then free to run if you keep egress under 1 GB a month and away from China, Hong Kong and Australia.
+Bitwarden, self-hosted on a Google Cloud Always Free `e2-micro`. About an hour to set up, then free to run on the default Caddy path if you keep egress under 1 GB a month and away from China and Australia. The Cloudflare Tunnel path is an alternative that costs a little every month.
 
 **Start at [Installation](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation).** It walks the whole build and tells you when to detour to the pages below.
 
@@ -14,7 +14,7 @@ Bitwarden, self-hosted on a Google Cloud Always Free `e2-micro`. About an hour t
 - Maintenance
   - [Updating Your Deployment](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Updating-Your-Deployment)
   - [Operations](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Operations)
-  - [Switching to a Cloudflare Tunnel](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Switching-to-a-Cloudflare-Tunnel)
+  - [Switching to a Cloudflare Tunnel](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Switching-to-a-Cloudflare-Tunnel), not free, and how to go back
   - [Instance Metadata](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Instance-Metadata)
   - [Migrating to a Data Disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk)
   - [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS)

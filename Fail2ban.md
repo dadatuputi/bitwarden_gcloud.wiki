@@ -1,4 +1,4 @@
-> **Caddy path only.** This container does not run on the Cloudflare Tunnel path, which is the default for new installs. On that path the settings on this page have no effect. See [Switching to a Cloudflare Tunnel](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Switching-to-a-Cloudflare-Tunnel#fail2ban) for what replaces it.
+> **Caddy path only.** This container does not run on the Cloudflare Tunnel path, the alternative to the default Caddy path. On that path the settings on this page have no effect. See [Switching to a Cloudflare Tunnel](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Switching-to-a-Cloudflare-Tunnel#fail2ban) for what replaces it.
 
 `fail2ban` stops brute-force attempts at your vault. To configure how long a ban is and how many attempts will trigger a ban, edit `fail2ban/jail.d/jail.local`:
 

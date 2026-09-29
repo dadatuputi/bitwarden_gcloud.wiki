@@ -1,10 +1,12 @@
+> **This path is not free.** Google bills traffic that leaves the instance for Cloudflare's edge on a separate SKU, "Network Data Transfer Out via Carrier Peering Network", which has no free-tier allowance. Every byte the vault sends on the tunnel path (client syncs, web vault assets, `cloudflared` keepalives) goes that way. On one deployment with one user this was 1.37 GiB and $0.11 in a month, about $0.08 per GiB, while every other line on the bill netted to zero. Small, but not the zero the Caddy path gives you, and it grows with clients and traffic. See [What the free tier includes for network traffic](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation#what-the-free-tier-includes-for-network-traffic). Already on the tunnel and want the free path back? [Going back to Caddy](#going-back-to-caddy).
+
 Moving an existing Caddy deployment onto a Cloudflare Tunnel. Your vault data is not touched. This changes how traffic reaches the instance, and nothing else.
 
 Afterwards the instance opens no ports, holds no certificate, and has no DNS record of its own. Four containers stop running: `proxy`, `ddns`, `countryblock` and `fail2ban`. A tunnel gives each of them nothing to do.
 
 Your vault is unreachable from the moment you stop the stack in Step 2 until DNS moves in Step 4, plus however long resolvers hold the old A record. Budget fifteen minutes. Do not start this while someone else is mid-session.
 
-You do not have to do this at all. The Caddy path is fully supported. Read [How your vault is reached](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation#how-your-vault-is-reached) first, in particular that on the tunnel path Cloudflare terminates TLS at its edge.
+You do not have to do this at all. Caddy is the default and the recommended path, and the one that runs for free. Read [How your vault is reached](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation#how-your-vault-is-reached) first, in particular the cost above and that on the tunnel path Cloudflare terminates TLS at its edge.
 
 ---
 
