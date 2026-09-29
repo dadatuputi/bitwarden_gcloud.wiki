@@ -252,119 +252,169 @@ Two optional additions at the Cloudflare edge, neither required. Follow Cloudfla
 
 # Going back to Caddy
 
-Undoing everything above: the tunnel stops, Caddy runs again, and your vault is served from the instance as it was before.
+Undoing everything above: the tunnel stops, Caddy runs again, and your vault is served from the instance as it was before. Verified end to end on a live deployment in September 2026, and by the repository's monthly [end-to-end test](https://github.com/dadatuputi/bitwarden_gcloud/blob/master/tests/e2e/README.md).
 
 The same two rules from Steps 2 and 3 apply here, and in the same order: stop the supervisor first, then stop the stack, and only then remove the lines from `.env`. Remove them first and `down` reads the base file set, finds no `cloudflared` in it, and leaves the tunnel running, still serving the hostname you believe you have just closed.
 
-Delete the tunnel CNAME in the Cloudflare dashboard before you start, so `ddns` can put an A record back at that name. The vault is unreachable from that deletion until Caddy holds a certificate. Budget thirty minutes.
+The vault is unreachable from the moment you stop the stack until Caddy is up and DNS has caught up. Budget thirty minutes. Read the whole section once before you start.
 
-Connect to the instance. Step 6 left you in Cloud Shell:
+## Before you start
+
+**Point `gcloud` at the right project.** A wrong project does not error; `gcloud compute instances list` just comes back empty. Check, and set it if it is not the project that holds the vault:
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE
+gcloud config get-value project
+gcloud compute instances list
+```
+
+`$INSTANCE` and `$ZONE` should be exported, as in [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup). These commands work the same from your own machine with `gcloud` installed.
+
+**Connect as the user who installed the deployment.** `gcloud compute ssh` logs in as your local username. From Cloud Shell that is the user who built the instance; from your own machine it usually is not, and then the deployment directory, `.env` and `ddns/` belong to someone else: `sed -i` on `.env` fails with permission denied, and `git` refuses to run there ("dubious ownership"). Find the owner and connect as them:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'stat -c %U /mnt/disks/bwgc/bitwarden_gcloud'
+gcloud compute ssh OWNER@$INSTANCE --zone $ZONE
+```
+
+where `OWNER` is what the first command printed. Every instance command below assumes that shell.
+
+**Have your DNS provider's dashboard open.** The tunnel's CNAME at your hostname has to become an A record, and you create that A record by hand in this procedure. The `ddns` container keeps it updated afterwards; it does not run until Caddy does, so it cannot create it for you.
+
+## 1. Stop the stack
+
+On the instance:
+
+```
 cd /mnt/disks/bwgc/bitwarden_gcloud
-sudo systemctl stop bwgc-supervise.timer bwgc.service
+test -f /etc/systemd/system/bwgc-supervise.timer && sudo systemctl stop bwgc-supervise.timer bwgc.service
 . ~/.bwgc-compose.sh
 docker-compose down
 docker ps
 ```
 
-Skip the `systemctl` line if the check in Step 2 printed `no supervisor`.
+The `test` line stops the supervisor only where it is installed; on a deployment without it, it does nothing. `docker ps` should list nothing. If containers reappear on their own a minute later, the supervisor is still running: `systemctl is-active bwgc-supervise.timer` must say `inactive`.
 
-`docker ps` should list nothing. Now take the two tunnel lines back out of
-`.env`. The instance has no friendly editor, so do it with `sed`:
+## 2. Edit `.env`
+
+Keep a copy first. It holds the tunnel token, so keep it in your home directory, readable by you alone, and delete it at the end:
+
+```
+cp -p .env ~/env.pre-caddy && chmod 600 ~/env.pre-caddy
+```
+
+Take the two tunnel lines out. The instance has no friendly editor, so do it with `sed`:
 
 ```
 sed -i '/^COMPOSE_FILE=/d; /^TUNNEL_TOKEN=/d' .env
 grep -cE '^(COMPOSE_FILE|TUNNEL_TOKEN)=' .env
-```
-
-That should print `0`. Confirm `EMAIL` is still set while you are here, because
-Caddy cannot parse an empty `tls` line and will not start at all:
-
-```
 grep '^EMAIL=' .env
 ```
 
-Restore the ingress path before you bring Caddy up. Caddy cannot get a certificate until port 80 is reachable, and every failed challenge counts against Let's Encrypt's rate limit.
+The first `grep` should print `0`. The second must print a real address: Caddy cannot parse an empty `tls` line and will not start at all, and the error names the Caddyfile rather than this setting. If the `sed` fails with permission denied, you are not connected as the owner; see above.
 
-Leave the instance and run these in Cloud Shell, which is where `gcloud`, `$INSTANCE` and `$ZONE` are:
+## 3. Open the ports
 
-```
-exit
-```
-
+Leave the instance (`exit`) and run these where `gcloud` is. The tags are what open 80 and 443:
 
 ```
 gcloud compute instances add-tags $INSTANCE --zone $ZONE --tags http-server,https-server
-```
-
-The tags are what open the ports. A default Google Cloud project already carries
-`default-allow-http` and `default-allow-https` targeting exactly those tags, so
-check before creating anything:
-
-```
 gcloud compute firewall-rules list --filter="targetTags:(http-server OR https-server)" --format='value(name)'
 ```
 
-If that lists rules, you are done and can go on. If it lists nothing, create
-replacements, in the same form Installation Step 6 uses:
+A default Google Cloud project already carries `default-allow-http` and `default-allow-https`, which target exactly those tags, and the second command lists them. If it lists nothing, create replacements in the form Installation Step 6 uses:
 
 ```
 gcloud compute firewall-rules create bitwarden-http-ingress --action allow --target-tags http-server --rules tcp:80 --source-ranges 0.0.0.0/0
 gcloud compute firewall-rules create bitwarden-https-ingress --action allow --target-tags https-server --rules tcp:443 --source-ranges 0.0.0.0/0
 ```
 
-Confirm the hostname resolves to the instance before you start Caddy. `ddns`
-recreates the A record you deleted, which takes a few minutes, and if you
-released a static IP in Step 6 the address is a new one:
+Nothing is listening yet, so a connection to port 80 now times out rather than being refused. That is Container-Optimized OS dropping packets to a port no container has published, not a firewall problem.
+
+## 4. Point DNS at the instance
+
+Get the instance's address. If you released a static IP in Step 6 above, it is a new one:
 
 ```
 gcloud compute instances describe $INSTANCE --zone $ZONE --format='value(networkInterfaces[0].accessConfigs[0].natIP)'
-dig +short vault.example.com
 ```
 
-The two must match. Do not bring Caddy up until they do: every failed challenge
-counts against Let's Encrypt's rate limit, so do not loop on it.
+In your DNS provider's dashboard, delete the tunnel's CNAME at your hostname and create an **A record** with that address. On Cloudflare, make it **DNS only** (the grey cloud, not the orange one): a proxied record would serve the vault through Cloudflare's edge, which is the billing you are leaving, and it would break SSH to the hostname.
 
-Then reconnect and bring Caddy up:
+Confirm the record is what the internet sees, asking a public resolver directly rather than your own machine:
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE
+dig +short @1.1.1.1 vault.example.com
+```
+
+It must print the address from above. Do not bring Caddy up until it does: every failed challenge counts against Let's Encrypt's rate limit.
+
+## 5. Bring Caddy up
+
+Reconnect, as the owner, and start the stack:
+
+```
+gcloud compute ssh OWNER@$INSTANCE --zone $ZONE
 cd /mnt/disks/bwgc/bitwarden_gcloud
 . ~/.bwgc-compose.sh
 docker-compose up -d
 docker ps
 ```
 
-Six containers, including `proxy`, and no `cloudflared` left at all. If it is still listed, the supervisor ran `up -d` between your `down` and your edit to `.env`, so it started the tunnel stack again. Confirm `systemctl is-active bwgc-supervise.timer` reports `inactive` before going on. Remove it directly, since compose can no longer see it:
+Six containers, including `proxy`, and no `cloudflared` left at all. If `cloudflared` is still listed, the supervisor ran `up -d` between your `down` and your edit, so it started the tunnel stack again. Remove it directly, since compose can no longer see it, and check the supervisor is stopped:
 
 ```
 docker rm -f cloudflared
+systemctl is-active bwgc-supervise.timer
 ```
 
-Confirm Caddy gets its certificate, which is the step that most often fails here:
+Now the certificate. What you see depends on whether this deployment ran Caddy before the tunnel:
 
 ```
-docker-compose logs -f proxy
+docker-compose logs --tail 50 proxy
 ```
 
-Then load your vault in a browser. Once it works, start the supervisor again, if you stopped it above:
+- A deployment that ran Caddy before still has its certificate on the data disk. Caddy reuses it, the log shows no challenge at all, and the vault is up within seconds. The certificate renews on its own before it expires.
+- A deployment that never ran Caddy obtains one now. The log shows the ACME challenge and, within a minute, `certificate obtained successfully`. If it shows challenge failures instead, port 80 is not reachable (Step 3) or DNS is wrong (Step 4); fix that before retrying, because the retries count against the rate limit.
+
+`ddns` should also have found the record current:
+
+```
+docker-compose logs --tail 5 ddns
+```
+
+## 6. Check from outside
+
+Your own machine cached the empty answer while the hostname had no record, and holds it until that negative TTL runs out, typically a few minutes. Flushing the local cache does not always clear it. Test without the local resolver first:
+
+```
+IP=<the address from Step 4>
+curl -sS --resolve vault.example.com:443:$IP -o /dev/null -w '%{http_code}\n' https://vault.example.com/alive
+curl -sS -o /dev/null -w '%{http_code}\n' http://$IP/
+```
+
+`200` and `308` (the redirect to HTTPS). Then load the vault in a browser once your resolver has caught up, and log in from a client.
+
+## 7. Finish
+
+Start the supervisor again, if this deployment has one, and remove the copy of `.env`:
 
 ```
 sudo systemctl start bwgc-supervise.timer
+rm -f ~/env.pre-caddy
 ```
 
-You no longer need the tunnel itself. Delete it on your own machine, where
-`cloudflared` is installed, once you are confident you are staying on Caddy:
+You no longer need the tunnel itself. Delete it on your own machine, where `cloudflared` is installed, once you are confident you are staying on Caddy:
 
 ```
 cloudflared tunnel delete bitwarden
 ```
 
-A tunnel cannot be deleted while it still has active connections. Removing the
-`cloudflared` container drops them, but Cloudflare takes a minute or two to
-register that, so if this reports active connections, wait and run it again.
-`cloudflared tunnel delete -f bitwarden` deletes it regardless.
+A tunnel cannot be deleted while it still has active connections. Removing the `cloudflared` container drops them, but Cloudflare takes a minute or two to register that, so if this reports active connections, wait and run it again. `cloudflared tunnel delete -f bitwarden` deletes it regardless.
+
+DNS now points straight at the instance again, so its address is load-bearing. If it is ephemeral, a deleted and recreated instance gets a new one and the vault is unreachable until `ddns` catches up. A reserved address costs nothing while it is attached to a running instance:
+
+```
+gcloud compute addresses create vault-static-ip --region ${ZONE%-*} --addresses $IP
+```
 
 Nothing about your vault data depends on which path you are on.
