@@ -345,6 +345,13 @@ source ~/.bashrc
 docker-compose version
 ```
 
+```
+Docker Compose version v2.36.1
+```
+
+The exact version will differ. Compose comes from the `docker:cli` image, which
+moves. Any version printing here means the shim works.
+
 Create `.env` now, before you leave this step:
 
 ```
@@ -358,13 +365,6 @@ readable by its owner only. The stack also tightens it before every start.
 `.env` does not exist when it fires, Docker creates the missing bind source as a
 directory, and the next step's editor then reports a directory rather than a
 file.
-
-```
-Docker Compose version v2.36.1
-```
-
-The exact version will differ. Compose comes from the `docker:cli` image, which
-moves. Any version printing here means the shim works.
 
 ---
 
