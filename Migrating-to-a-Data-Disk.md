@@ -1,181 +1,65 @@
-Moving the vault onto its own persistent disk. **Do this once.** Afterwards, upgrading Container-Optimized OS never touches your data. The disk detaches from the old instance and attaches to the new one, and [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS) is all you need.
+Moves the vault onto its own persistent disk. **Do this once.** After it, [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS) never touches your data.[¹](#user-content-note-why-disk)
 
-A default install keeps everything on the boot disk, which is why replacing the OS means moving data. Separating them removes that problem permanently.
-
-Everything runs in [Cloud Shell](https://shell.cloud.google.com/), which has `gcloud` installed and authenticated. Container-Optimized OS does not ship `gcloud`, so this cannot run on the instance itself.
+Everything on this page runs in [Cloud Shell](https://shell.cloud.google.com/).[²](#user-content-note-cloud-shell) Allow 30 minutes. Your vault is offline for 10 to 20 of them.
 
 ---
 
 # Before you start
 
-Work through [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup) first. It opens Cloud Shell, sets your project, exports `INSTANCE` and `ZONE`, records your backup encryption key, and downloads the scripts.
+## 1. Set up Cloud Shell
 
-## Confirm gcloud reaches your deployment
+Work through [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup). It leaves you in `~/bwgc` with the scripts downloaded and `INSTANCE` and `ZONE` exported.
 
-A pre-migration deployment sits in a home directory, and `gcloud compute ssh`
-takes the login name from your local machine rather than from your Google
-account. Connecting from a different machine than the one that installed lands
-in a different home, where `~/bitwarden_gcloud` does not exist:
+## 2. Confirm gcloud reaches your deployment
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'whoami; ls -d ~/bitwarden_gcloud 2>/dev/null || ls -d /home/*/bitwarden_gcloud 2>/dev/null'
 ```
 
-The path printed must be under the home of the user `whoami` reports. If it
-names a different user, run this page and the script from the machine that
-installed, or the commands below will not find the deployment.
+The path printed must be under the home of the user `whoami` reports. If it names a different user, run this page from the machine that installed the vault.[³](#user-content-note-ssh-user)
 
-## A deployment older than mid-2023
-
-Check whether your deployment has the `backup` service the migration needs:
+## 3. Check the deployment's age
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && git log -1 --format="%h %cs" && grep -c "^  backup:" docker-compose.yml || true'
 ```
 
-If the last number is `1`, skip to the next section. If it is `0`, bring the
-deployment up to date first with the steps below, then come back.[^old]
+- Last number `1`: go to [4. Turn backups on](#4-turn-backups-on).
+- Last number `0`: work through [A deployment older than mid-2023](#a-deployment-older-than-mid-2023) first, then come back to step 4.[⁴](#user-content-note-old)
 
-**1. Take a backup by hand.** There is no backup container yet, so stop the
-vault, archive its data and settings, and start it again. The vault is offline
-for a few seconds.
+## 4. Turn backups on
 
-```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && docker stop bitwarden && sudo tar czf ~/pre-update.tar.gz --exclude=bitwarden/backups bitwarden .env caddy/Caddyfile; docker start bitwarden; sudo chown "$(id -u)" ~/pre-update.tar.gz'
-gcloud compute scp $INSTANCE:~/pre-update.tar.gz . --zone $ZONE
-```
-
-The archive is not encrypted and holds your vault database, admin token and
-SMTP password. Keep it somewhere private, and delete it once the migration is
-done.
-
-**2. Update the code.** Check for local changes first. Anything listed is
-overwritten or blocks the pull, so copy what you want to keep.
-
-```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && git status --porcelain'
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && git checkout -- docker-compose.yml && git checkout master && git pull --ff-only origin master && git rev-parse --short HEAD'
-```
-
-A warning that git `could not open directory 'ddns/'` is harmless: the ddns
-container owns that directory.
-
-**3. Replace the old compose.** Old installs aliased `docker-compose` to a
-Compose 1.26.2 image, which cannot read the current `docker-compose.yml`. This
-installs the current shim and removes that alias:
-
-```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && sh utilities/install-alias.sh'
-```
-
-Do not rewrite `docker-compose.yml` to suit the old compose. The shim reads it
-as it is.
-
-**4. Bring `.env` up to date.** Your `.env` is untracked and was not touched.
-This lists the settings in `.env.template` that your `.env` does not have:
-
-```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && grep -oE "^#?[A-Z_]+=" .env.template | tr -d "#" | sort -u > /tmp/t && grep -oE "^[A-Z_]+=" .env | sort -u > /tmp/e && comm -23 /tmp/t /tmp/e'
-```
-
-For the migration, only `BACKUP` is needed, and the next section sets it. Read
-the comments in `.env.template` for the rest and add what applies to you.
-
-Three values the old template shipped stop today's containers. Fix any that
-apply before going on:
-
-| In your `.env` | What happens | Fix |
-|---|---|---|
-| `BACKUP_EMAIL_NOTIFY=true` with no `SMTP_HOST` | Backups run but no notice is sent. A backup image from before October 2026 stops every backup instead, including the one the migration takes | Fill in the SMTP settings, or comment the line out |
-| `YUBICO_SERVER=` with no value | Vaultwarden restarts in a loop | Comment the line out |
-| `EMAIL=` with no value | Caddy restarts in a loop | Set it to your address |
-
-The first can be done in one command:
-
-```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && grep -q "^SMTP_HOST=." .env || sed -i "s/^BACKUP_EMAIL_NOTIFY=true/#BACKUP_EMAIL_NOTIFY=true/" .env'
-```
-
-**5. Recreate the stack with the new compose.**
-
-```
-gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd ~/bitwarden_gcloud && docker-compose up -d --remove-orphans && docker ps --format "{{.Names}}\t{{.Status}}"'
-```
-
-The old deployment ran `watchtower` by default. It is now opt-in, and
-`--remove-orphans` does not stop it, because the service is still in the file.
-Remove it unless you mean to keep automatic image updates (see
-[Operations](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Operations#automatic-image-updates)):
-
-```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker rm -f watchtower'
-```
-
-Log in to your vault to check it still works. Then continue with the next
-section, which turns the backup on.
-
-[^old]: The `backup` service was added in July 2023. Before that, backups ran
-    inside the vaultwarden container, and the migration script cannot use that
-    mechanism. The update is needed before the migration, not after, because
-    the migration takes its safety backup through the `backup` container.
-
----
-
-The migration also needs backups switched on, because it takes and verifies one
-before it moves anything. `BACKUP_ENCRYPTION_KEY` ships commented out, and
-`BACKUP` ships as `local`. A deployment whose `.env` predates that default, or
-that cleared `BACKUP`, has the container present but exited. Check:
+The script takes and verifies a backup before it moves anything, so the `backup` container must be running. Check:
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker ps --format "{{.Names}}" | grep -qx backup && echo running || echo NOT running'
 ```
 
-One setting is required, and two more decide what the backup is worth to you:
-
-| Setting | Required | What it changes |
-|---|---|---|
-| `BACKUP` | **yes**, `local` is enough | Names a method, not a boolean. Without it there is no backup container and no backup. The [Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup) page covers `email` and `rclone`. |
-| `BACKUP_ENCRYPTION_KEY` | no | Set, the archive and the copy downloaded to Cloud Shell are encrypted with it, so record it somewhere else or they cannot be opened. Unset, both are plain `tar.gz` holding your vault: still a working backup, but treat the files as secrets. Set it before bringing the stack up. |
-| `BACKUP_ENV` | no | Ships `true`, so `.env` is inside the archive and a restore brings your settings back. Because `.env` holds your admin token and SMTP password, pair it with `BACKUP_ENCRYPTION_KEY` or the archive is a plain `tar.gz` containing both. Set to `false` and the archive holds the database only. |
-
-Only the first stops the script. It prints which of the other two you have
-before it takes the backup, so you can decide then.
-
-Set what you want on the instance and bring the stack up:
+Whatever it says, run these. They change nothing that is already set:
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && grep -q "^BACKUP=" .env || echo "BACKUP=local" >> .env'
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && sed -i "s/^BACKUP_ENV=.*/BACKUP_ENV=true/" .env; grep -q "^BACKUP_ENV=" .env || echo "BACKUP_ENV=true" >> .env'
 ```
 
-Order matters. The backup container reads these values when it is created, so
-anything added after the stack is up does not reach it, and you get a plaintext
-archive while the scripts report it as encrypted.
-
-To encrypt the backup, set a key of your own now. Run this only after replacing
-the value: the archive is encrypted with whatever string you put here, and
-anything printed in this wiki is known to everyone who has read it.
+**Optional: encrypt the backup.** Replace the value with a long random string of your own, then run:
 
 ```
 export MY_BACKUP_KEY='pick-a-long-random-string'
 gcloud compute ssh $INSTANCE --zone $ZONE --command "cd ~/bitwarden_gcloud && grep -q '^BACKUP_ENCRYPTION_KEY=.' .env || echo 'BACKUP_ENCRYPTION_KEY=$MY_BACKUP_KEY' >> .env"
 ```
 
-Record that string somewhere you can still reach when this vault is gone, and
-not in this vault. Skip this entirely for an unencrypted backup, which is
-supported.
+Record that string somewhere you can reach without this vault. Without it the backup cannot be opened. Skipping encryption is supported; the backup is then a plain `tar.gz` to keep private.[⁵](#user-content-note-backup-settings)
 
-Only now bring the stack up, so the backup container is created with everything
-set:
+Now bring the stack up, so the backup container starts with these settings:[⁶](#user-content-note-order)
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd ~/bitwarden_gcloud && docker-compose up -d'
 ```
 
-The script checks these before it changes anything. It stops only when there is
-no backup container, and reports the other two so you can decide.
+## 5. Return to the script directory
 
-Everything below assumes those are done. If your Cloud Shell has timed out since, go back to the script directory and re-export the two variables:
+If Cloud Shell has timed out, re-export the two variables. Run the script from `~/bwgc`, because it downloads the backup beside wherever it runs:
 
 ```
 cd ~/bwgc
@@ -183,12 +67,11 @@ export INSTANCE=bitwarden
 export ZONE=us-central1-a
 ```
 
-The script downloads your backup into `bwgc-backups/` beside wherever you run
-it, so run it from `~/bwgc` and the paths on this page are correct.
-
 ---
 
 # Move the vault
+
+Stay at the keyboard until Step 5. Every prompt reads `[y/N]`: type `y` to go on. Pressing Enter aborts.[⁷](#user-content-note-prompts)
 
 ## Step 1. Start the migration
 
@@ -208,33 +91,19 @@ it, so run it from `~/bwgc` and the paths on this page are correct.
 Proceed? [y/N]
 ```
 
-Type `y`.
+Type `y`. If you set a `startup-script` of your own in the instance metadata, save it first: the script removes it.
 
-The run takes 10 to 20 minutes and your vault is offline for most of it. Along
-the way the script:
+The script now backs up and downloads the vault into `bwgc-backups/`, printing the path. **Keep that file** until you have logged in at Step 6. Then it stops the vault and copies it to the new disk.[⁸](#user-content-note-what-it-does)
 
-- takes a backup through the `backup` container, verifies the archive contains
-  `db.sqlite3`, and downloads it into `bwgc-backups/` beside the script, printing
-  the path and size. Keep that file until you have logged in at Step 6.
-- formats the new disk as ext4. It will not reformat a disk that already carries
-  a filesystem.
-- deletes every Docker image not currently in use, then re-pulls the one it needs
-- empties `bitwarden/bitwarden.log`
-- stops the whole stack for the copy, and leaves it stopped until the reboot
-- adds `BWGC_RESTART_POLICY=no` to your `.env` on the data disk, so the stack is
-  started by `bwgc.service` after the disk mounts rather than by the Docker
-  daemon before it
-- replaces the instance's `user-data` metadata, and removes any `startup-script`
-  metadata. If you set a startup script of your own, save it first.
+## Step 3. Answer the sizing question, if asked
 
-## Step 3. Read the sizing decision
+On a 10 GB boot disk you see only a summary, and nothing to answer:
 
-This comes *after* you approved the plan, not before: the script takes its
-backup first, then measures the vault and picks a disk size.
+```
+Vault is 850 MB; data disk will be 15GB (boot 10 GB, free tier 30 GB).
+```
 
-On a deployment built from the old instructions, which has a 30 GB boot disk, the
-warning and its prompt come first, and the summary line lands after you have
-answered:
+On a 30 GB boot disk, from the old installation instructions, the script asks first:
 
 ```
 NOTE: this instance has a 30 GB boot disk, so a 15 GB data disk
@@ -244,82 +113,24 @@ Continue with a 15 GB data disk? [y/N] y
 Vault is 850 MB; data disk will be 15GB (boot 30 GB, free tier 30 GB).
 ```
 
-On a 10 GB boot disk there is no warning and you see only the summary:
+Type `y`. The overage is about $0.60 a month, and it ends when you run the OS upgrade.[⁹](#user-content-note-overage)
 
-```
-Vault is 850 MB; data disk will be 15GB (boot 10 GB, free tier 30 GB).
-```
+If your vault is too big for any free-tier disk, the script stops instead. See [Sizing](#sizing).
 
-If your vault is close to filling the default, it offers to expand and warns you why that matters:
+## Step 4. If you abort partway
 
-```
-Vault is 13 GB, within 3 GB of filling a 15 GB disk.
-Expanding the data disk to 20 GB.
+| Abort at | State it leaves | What to do |
+|---|---|---|
+| `Proceed?` | Nothing changed. | Re-run when ready. |
+| `Continue with a NN GB data disk?` or `Use a NN GB data disk?` | Vault running, backup downloaded, no disk created. | Re-run when you have decided. |
+| `Replace the user-data metadata?` | Vault stopped, copy on the disk. | Re-run. The script offers to finish the interrupted migration; answer `y`.[¹⁰](#user-content-note-lost-disk) |
+| `Reboot ... to prove the mount survives?` | Vault stopped, everything else done. | Reboot by hand (below), wait about a minute, then go to Step 6. Re-running will not help.[¹¹](#user-content-note-rerun) |
 
-WARNING: 20 GB of data plus a 10 GB boot disk is the whole 30 GB free tier
-allowance, with nothing spare.
-```
-
-Two different outcomes hide behind "does not fit", and they behave differently:
-
-- **Your vault is too big for any free-tier data disk.** The script stops.
-  `--force --disk-size <size>` proceeds and accepts the charge.
-- **Your boot disk alone already fills the allowance**, which is the case on a
-  deployment built from the old instructions. The script prices the overage and
-  asks. See [Sizing](#sizing) below.
-
-## Step 4. Stay at the keyboard
-
-Do not walk away here. The script stops and asks before anything irreversible,
-and it will sit at a prompt indefinitely.
-
-Every prompt defaults to no. They all read `[y/N]`, in both scripts, so pressing
-Enter aborts the run rather than continuing. To go on you have to type `y`.
-
-Aborting at `Proceed?` is harmless. Nothing has been changed yet.
-
-After that, what an abort costs depends on which prompt you are at.
-
-| Abort at | State it leaves |
-|---|---|
-| `Proceed?` | Nothing changed. |
-| `Continue with a NN GB data disk?` or `Use a NN GB data disk?` | Vault running, backup already downloaded, no disk created. Re-run when you have decided. |
-| `Replace the user-data metadata?` | Vault stopped, copy already on the disk. Re-run and the script offers to finish the interrupted migration. |
-| `Reboot ... to prove the mount survives?` | Vault stopped, everything else done. Re-running will not help. Reboot by hand, below. | By the time the script asks
-`Reboot ... to prove the mount survives?` it has already stopped the stack,
-copied your vault to the data disk, written `BWGC_RESTART_POLICY=no` and
-replaced the instance metadata. Aborting there leaves the vault **stopped**, and
-re-running will not help: the script sees the mount, the deployment and the
-metadata, reports `The migration is complete`, and exits.
-
-If that happens, reboot the instance yourself. Everything is in place and the
-reboot is all that is left:
+To reboot by hand:
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo systemctl reboot'
 ```
-
-Wait about a minute, then pick up at Step 6.
-
-Aborting at `Replace the user-data metadata?` is recoverable: re-run the script
-and it offers to finish the interrupted migration. Declining it while re-running
-after a lost data disk is the one genuinely bad answer, because it leaves the
-instance configured to mount a disk that is gone. See
-[Recovering a lost data disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS#if-the-data-disk-itself-is-lost).
-
-Which prompts you see depends on your deployment, so this is not an exhaustive
-list. On a normal run expect:
-
-- `Proceed?`, the plan from Step 2
-- `Continue with a NN GB data disk?`, only when your boot disk is large enough
-  that the total exceeds the free tier, which it is on a deployment built from
-  the old instructions. See Step 3.
-- `Reboot ... to prove the mount survives?`, Step 5 below
-- `Remove the old copy and create the symlink?`, Step 7 below, offered here
-
-The script prints its own `Step N/7` headings. They do not line up with this
-page's steps: script Steps 1/7 to 5/7 run between your answer to `Proceed?` and
-the reboot prompt.
 
 ## Step 5. Approve the reboot
 
@@ -327,9 +138,7 @@ the reboot prompt.
 Reboot bitwarden now to prove the mount survives? [y/N]
 ```
 
-Type `y`. **This is deliberate.** A mount that does not come back after a reboot produces a vault that starts against an empty directory, and it is far better to discover that now than during an upgrade.
-
-The instance takes a couple of minutes to return. The script waits, then prints the mount and the running containers.
+Type `y`.[¹²](#user-content-note-reboot) The instance takes a couple of minutes to return. The script waits, then prints the mount and the running containers.
 
 ## Step 6. Confirm the vault works
 
@@ -337,40 +146,97 @@ The instance takes a couple of minutes to return. The script waits, then prints 
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'df -h /mnt/disks/bwgc && docker ps --format "{{.Names}}\t{{.Status}}"'
 ```
 
-Then open your vault in a browser and log in. Check that your entries and attachments are there.
+Open your vault in a browser and log in. Check that your entries and attachments are there.
 
 ## Step 7. Remove the old copy
 
-The script already offered this at the end of its run, before you could log in
-and check. Check which answer you gave rather than trying to remember:
+The script offered this at the end of its run. Check which answer you gave:
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'ls -ld ~/bitwarden_gcloud; mountpoint /mnt/disks/bwgc'
 ```
 
-A line starting `lrwxrwxrwx` and ending `-> /mnt/disks/bwgc/bitwarden_gcloud`,
-plus `is a mountpoint`, means this step is already done and there is nothing
-more to do here.
-
-A line starting `drwx` means the old copy is still in place. Run the command
-below only if `/mnt/disks/bwgc` reported as a mountpoint: without it you would
-be deleting your only copy. This deletes the copy in your home directory and puts a symlink in its
-place, so `~/bitwarden_gcloud` keeps working. `sudo` is needed because the
-containers write as root:
+- A line ending `-> /mnt/disks/bwgc/bitwarden_gcloud`, plus `is a mountpoint`: already done.
+- A line starting `drwx`, plus `is a mountpoint`: the old copy is still there. Remove it and leave a symlink:
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo rm -rf ~/bitwarden_gcloud && ln -s /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud'
 ```
 
+Do not run that unless `/mnt/disks/bwgc` reported `is a mountpoint`. Otherwise it deletes your only copy.
+
 ---
 
 # Done
 
-Your vault now lives on its own disk, and the deployment runs from `/mnt/disks/bwgc/bitwarden_gcloud`. The plan the script printed names the disk it used.
+Your vault now runs from `/mnt/disks/bwgc/bitwarden_gcloud`.
 
-Next: [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS). Your Cloud Shell session is already set up, so start at Part 1 there.
+Next: [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS). Cloud Shell is already set up, so start at Part 1 there.
 
-From now on, changing milestone is one script and no data migration.
+---
+
+# A deployment older than mid-2023
+
+For a deployment whose `docker-compose.yml` has no `backup` service. Bring it up to date with these five steps, then return to [4. Turn backups on](#4-turn-backups-on).
+
+**1. Take a backup by hand.** The vault is offline for a few seconds.
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && docker stop bitwarden && sudo tar czf ~/pre-update.tar.gz --exclude=bitwarden/backups bitwarden .env caddy/Caddyfile; docker start bitwarden; sudo chown "$(id -u)" ~/pre-update.tar.gz'
+gcloud compute scp $INSTANCE:~/pre-update.tar.gz . --zone $ZONE
+```
+
+The archive is not encrypted and holds your vault database, admin token and SMTP password. Keep it private, and delete it once the migration is done.
+
+**2. Update the code.** The first command lists local changes. Copy anything listed that you want to keep, then run the second.
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && git status --porcelain'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && git checkout -- docker-compose.yml && git checkout master && git pull --ff-only origin master && git rev-parse --short HEAD'
+```
+
+A warning that git `could not open directory 'ddns/'` is harmless.[¹³](#user-content-note-ddns)
+
+**3. Replace the old compose.**
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && sh utilities/install-alias.sh'
+```
+
+Do not edit `docker-compose.yml` to suit the old compose.[¹⁴](#user-content-note-compose)
+
+**4. Bring `.env` up to date.** This lists settings your `.env` lacks:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && grep -oE "^#?[A-Z_]+=" .env.template | tr -d "#" | sort -u > /tmp/t && grep -oE "^[A-Z_]+=" .env | sort -u > /tmp/e && comm -23 /tmp/t /tmp/e'
+```
+
+None is needed for the migration, which only needs `BACKUP`, set in step 4 above. Add what applies to you from the comments in `.env.template`.
+
+Then fix any of these values the old template left behind. Each one stops a current container:
+
+| In your `.env` | What happens | Fix |
+|---|---|---|
+| `BACKUP_EMAIL_NOTIFY=true` with no `SMTP_HOST` | Backups run but no notice is sent.[¹⁵](#user-content-note-notify) | Fill in the SMTP settings, or comment the line out |
+| `YUBICO_SERVER=` with no value | Vaultwarden restarts in a loop | Comment the line out |
+| `EMAIL=` with no value | Caddy restarts in a loop | Set it to your address |
+
+The first fix in one command:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && grep -q "^SMTP_HOST=." .env || sed -i "s/^BACKUP_EMAIL_NOTIFY=true/#BACKUP_EMAIL_NOTIFY=true/" .env'
+```
+
+**5. Recreate the stack and remove watchtower.**
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd ~/bitwarden_gcloud && docker-compose up -d --remove-orphans && docker ps --format "{{.Names}}\t{{.Status}}"'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker rm -f watchtower'
+```
+
+Skip the second command if you want to keep automatic image updates; see [Operations](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Operations#automatic-image-updates).[¹⁶](#user-content-note-watchtower)
+
+Log in to your vault to check it still works, then return to [4. Turn backups on](#4-turn-backups-on).
 
 ---
 
@@ -378,9 +244,7 @@ From now on, changing milestone is one script and no data migration.
 
 ## What the script does
 
-The script is a checked, re-runnable version of the steps below. If you would
-rather do the move yourself, this is the whole of it. Read the script for the
-exact commands and the checks between them.
+To do the move by hand, these are the steps. Read the script for the exact commands and the checks between them.
 
 | Script step | What happens |
 |---|---|
@@ -393,9 +257,7 @@ exact commands and the checks between them.
 | 6/7 | Reboots and waits for the mount and `bwgc.service`. |
 | 7/7 | Offers to replace `~/bitwarden_gcloud` with a symlink to the data disk. |
 
-Step 5 is the one that cannot be skipped. Container-Optimized OS resets `/etc`
-on every boot, so a mount added any other way is gone after the next reboot,
-and the stack then starts against an empty directory.
+Step 5/7 is the one that cannot be skipped.[¹⁷](#user-content-note-etc)
 
 ## Sizing
 
@@ -407,13 +269,25 @@ within 3 GB of filling the default size?
            no  -> stop, and offer --force
 ```
 
-The ceiling is whatever the free tier leaves beside **your** boot disk, which
-the script reads from the instance rather than assuming.
+The ceiling is whatever the free tier leaves beside your boot disk, which the script reads from the instance. When it expands, it says so:
 
-That distinction matters here more than anywhere else on this page. The old
-installation instructions created a **30 GB** boot disk, which is the whole free
-allowance on its own, so most deployments arriving at this page have no room for
-a data disk inside the tier at all. The script says so and asks:
+```
+Vault is 13 GB, within 3 GB of filling a 15 GB disk.
+Expanding the data disk to 20 GB.
+
+WARNING: 20 GB of data plus a 10 GB boot disk is the whole 30 GB free tier
+allowance, with nothing spare.
+```
+
+On a 10 GB boot disk the ceiling is 20 GB:
+
+| Vault | Data disk | Result |
+|---|---|---|
+| up to 11 GB | 15 GB | 25 GB total, 5 GB spare |
+| 12–17 GB | 20 GB | prompts first, no margin left |
+| 18 GB or more | stops | `--force --disk-size <size>` to accept the charge |
+
+A 30 GB boot disk already fills the allowance, so the script prices the overage and asks:
 
 ```
 NOTE: this instance has a 30 GB boot disk, so a 15 GB data disk
@@ -425,18 +299,6 @@ instance is replaced. The COS upgrade does replace it, and builds the new one at
 about $0.60 a month at $0.04 per GB.
 Continue with a 15 GB data disk? [y/N]
 ```
-
-This is the normal outcome of migrating a deployment built from the old
-instructions, not a fault. The overage lasts until you run the COS upgrade,
-which rebuilds the boot disk at 10 GB and leaves you at 25 GB of 30 GB.
-
-On a 10 GB boot disk the ceiling is 20 GB and the sizing goes:
-
-| Vault | Data disk | Result |
-|---|---|---|
-| up to 11 GB | 15 GB | 25 GB total, 5 GB spare |
-| 12–17 GB | 20 GB | prompts first, no margin left |
-| 18 GB or more | stops | `--force --disk-size <size>` to accept the charge |
 
 ## Free tier
 
@@ -466,3 +328,40 @@ migrate-to-data-disk.sh
 - [Installation](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation)
 - [Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup)
 
+---
+
+# Notes
+
+<a id="note-why-disk"></a>**1.** A default install keeps everything on the boot disk, so replacing the OS means moving data. On its own disk, the vault detaches from the old instance and attaches to the new one instead.
+
+<a id="note-cloud-shell"></a>**2.** Cloud Shell has `gcloud` installed and signed in. Container-Optimized OS does not ship `gcloud`, so none of this can run on the instance itself.
+
+<a id="note-ssh-user"></a>**3.** `gcloud compute ssh` takes the login name from your local machine, not from your Google account. A deployment that has not been migrated lives in a home directory, so connecting from a different machine lands in a different home, where `~/bitwarden_gcloud` does not exist.
+
+<a id="note-old"></a>**4.** The `backup` service was added in July 2023. Before that, backups ran inside the vaultwarden container, which the script cannot use. The update has to come before the migration, because the migration takes its safety backup through the `backup` container.
+
+<a id="note-backup-settings"></a>**5.** `BACKUP` names a method, not a boolean; `local` is enough here, and [Backup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Backup) covers `email` and `rclone`. `BACKUP_ENV=true` puts `.env` inside the archive, so a restore brings your settings back; because `.env` holds your admin token and SMTP password, pair it with `BACKUP_ENCRYPTION_KEY`. The script reports which of these you have before it takes the backup, and stops only when there is no backup container at all.
+
+<a id="note-order"></a>**6.** The backup container reads its settings when it is created. A value added after the stack is up does not reach it, and you would get a plaintext archive while the scripts report it as encrypted.
+
+<a id="note-prompts"></a>**7.** The script stops and asks before anything irreversible, and waits at a prompt indefinitely. Which prompts you see depends on your deployment. The script's own `Step N/7` headings do not match this page's steps: its Steps 1/7 to 5/7 all run between `Proceed?` and the reboot prompt.
+
+<a id="note-what-it-does"></a>**8.** The full list is under [What the script does](#what-the-script-does). Along the way it deletes unused Docker images, empties `bitwarden/bitwarden.log`, refuses to reformat a disk that already has a filesystem, and sets `BWGC_RESTART_POLICY=no` in the copied `.env` so that `bwgc.service` starts the stack after the disk mounts, not the Docker daemon before it.
+
+<a id="note-overage"></a>**9.** The old installation instructions created a 30 GB boot disk, which is the whole free allowance on its own. Persistent disks cannot be shrunk, so the overage lasts until the OS upgrade replaces the instance with a 10 GB boot disk, leaving you at 25 GB of 30 GB.
+
+<a id="note-lost-disk"></a>**10.** Declining here while re-running after a lost data disk leaves the instance set to mount a disk that is gone. See [Recovering a lost data disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS#if-the-data-disk-itself-is-lost).
+
+<a id="note-rerun"></a>**11.** By the reboot prompt the script has stopped the stack, copied the vault, set `BWGC_RESTART_POLICY=no` and replaced the metadata. A re-run sees all of that, reports `The migration is complete`, and exits.
+
+<a id="note-reboot"></a>**12.** A mount that does not come back after a reboot leaves a vault that starts against an empty directory. Finding that out now is far better than during an upgrade.
+
+<a id="note-ddns"></a>**13.** The ddns container owns that directory.
+
+<a id="note-compose"></a>**14.** Old installs aliased `docker-compose` to a Compose 1.26.2 image, which cannot read the current file. The script above installs the current shim and removes that alias, and the shim reads the file as it is.
+
+<a id="note-notify"></a>**15.** A backup image from before October 2026 stops every backup instead, including the one the migration takes.
+
+<a id="note-watchtower"></a>**16.** The old deployment ran `watchtower` by default. It is now opt-in, and `--remove-orphans` does not stop it, because the service is still in the file.
+
+<a id="note-etc"></a>**17.** Container-Optimized OS resets `/etc` on every boot, so a mount added any other way is gone after the next reboot, and the stack then starts against an empty directory.

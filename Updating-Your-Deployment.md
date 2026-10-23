@@ -1,20 +1,18 @@
 Adopting repository changes on a running vault: pull the code, reapply the instance metadata, reboot.
 
-This page is for a deployment already on its data disk at `/mnt/disks/bwgc`. A deployment still in `~/bitwarden_gcloud` that predates the `backup` service follows [A deployment older than mid-2023](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk#a-deployment-older-than-mid-2023) instead, then migrates.
-
-This is not the OS upgrade. [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS) replaces the operating system. This page updates the project's own files on an instance that stays where it is.
+This page is for a deployment already on its data disk at `/mnt/disks/bwgc`.[¹](#user-content-note-scope) It is not the OS upgrade, which is [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS).
 
 # Before you start
 
-A Cloud Shell session with `INSTANCE` and `ZONE` exported, from [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup).
+Open a Cloud Shell session with `INSTANCE` and `ZONE` exported, from [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup).
 
-Run everything from the login that owns the deployment. `git` refuses to operate on a repository owned by another user, reporting `detected dubious ownership`. Check:
+Check that you are the login that owns the deployment:[²](#user-content-note-owner)
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'stat -c "%U" /mnt/disks/bwgc/bitwarden_gcloud; whoami'
 ```
 
-Two matching names means you are the owner. Two different names means the deployment was installed from another machine: connect from that one, or connect as that user with `gcloud compute ssh USER@$INSTANCE`.
+The two names should match. If they differ, connect from the machine that installed it, or as that user with `gcloud compute ssh USER@$INSTANCE`.
 
 # Step 1. See what you have
 
@@ -22,9 +20,7 @@ Two matching names means you are the owner. Two different names means the deploy
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd /mnt/disks/bwgc/bitwarden_gcloud && git fetch -q origin && git rev-parse --abbrev-ref HEAD && git rev-list --count HEAD..origin/master && git status --porcelain'
 ```
 
-Three things to read: the branch, how many commits behind `origin/master`, and any local modifications.
-
-Local modifications are common on a deployment that was hardened by hand before the changes landed upstream. Compare them against what `master` already carries before keeping them:
+This prints the branch, how many commits you are behind `origin/master`, and any local modifications. Note the commit for rolling back. If there are local modifications, compare them against what `master` already carries:[³](#user-content-note-local)
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd /mnt/disks/bwgc/bitwarden_gcloud && git diff'
@@ -32,55 +28,38 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd /mnt/disks/bwgc/bitwarde
 
 # Step 2. Take a backup
 
-The update rewrites `docker-compose.yml` and the utility scripts. It does not touch your vault, but take one anyway:
-
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker exec backup ash /backup.sh local'
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'ls -lt /mnt/disks/bwgc/bitwarden_gcloud/bitwarden/backups/ | head -3'
 ```
 
-The newest entry should carry today's timestamp.
+The newest entry should carry today's timestamp.[⁴](#user-content-note-backup)
 
 # Step 3. Stop the supervisor
-
-`bwgc-supervise.timer` runs `compose up -d` every five minutes and would start containers against half-updated files:
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo systemctl stop bwgc-supervise.timer'
 ```
 
-Skip this if `systemctl list-unit-files bwgc-supervise.timer` reports nothing: deployments without a data disk do not have it.
+Skip this if `systemctl list-unit-files bwgc-supervise.timer` reports nothing.[⁵](#user-content-note-supervise)
 
 # Step 4. Pull
-
-Discard local changes that `master` now carries, then switch to `master` and pull.
-
-`bitwarden/backups` is written by containers running as root, so `git checkout`
-cannot restore the tracked `.gitignore` inside it and reports
-`Permission denied`. The pull still succeeds. Restore that file afterwards:
-
-```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd /mnt/disks/bwgc/bitwarden_gcloud && sudo git checkout -- bitwarden/backups/.gitignore && git status --porcelain'
-```
-
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd /mnt/disks/bwgc/bitwarden_gcloud && git checkout -- docker-compose.yml && git checkout master && git pull --ff-only origin master && git rev-parse --short HEAD'
 ```
 
-Keep a local change instead by committing it first, and expect to resolve a conflict.
+To keep a local change instead, commit it first and expect to resolve a conflict.[⁶](#user-content-note-env)
 
-Your `.env` is not tracked and is never touched by a pull.
+If the pull reports `Permission denied` on `bitwarden/backups/.gitignore`, restore that file:[⁷](#user-content-note-gitignore)
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd /mnt/disks/bwgc/bitwarden_gcloud && sudo git checkout -- bitwarden/backups/.gitignore && git status --porcelain'
+```
 
 # Step 5. Reapply the instance metadata
 
-The cloud-config carries the disk mount, the startup units and the timers. It is
-generated by the script in `~/bwgc`, which is a copy you downloaded earlier and
-does not update itself.
-
-Refresh it first. Skipping this generates the configuration you already have,
-`add-metadata` reports `No change requested; skipping update`, and the update
-silently does nothing:
+Refresh the scripts in `~/bwgc` first:[⁸](#user-content-note-refresh)
 
 ```
 cd ~/bwgc
@@ -90,7 +69,7 @@ done
 chmod +x migrate-to-data-disk.sh upgrade-cos.sh install-cos-update-reboot.sh
 ```
 
-Then generate and apply:
+Then generate the configuration, back up the current one, and apply it. Add `--disk-name` if your disk is not `bwgc-data`.[⁹](#user-content-note-replace)
 
 ```
 ./migrate-to-data-disk.sh --print-cloud-config > cloud-config.yaml
@@ -98,12 +77,7 @@ gcloud compute instances describe $INSTANCE --zone $ZONE --format='value(metadat
 gcloud compute instances add-metadata $INSTANCE --zone $ZONE --metadata-from-file user-data=cloud-config.yaml
 ```
 
-`--disk-name` if your disk is not `bwgc-data`. `add-metadata` replaces the whole
-key rather than merging, which is why the backup above is worth taking.
-
-`No change requested; skipping update` means the generated configuration matches
-what the instance already has. That is correct when nothing relevant changed,
-and a sign you skipped the refresh above when something did. Compare them:
+If `add-metadata` reports `No change requested; skipping update`, compare the two:[¹⁰](#user-content-note-nochange)
 
 ```
 diff <(./migrate-to-data-disk.sh --print-cloud-config) user-data.backup
@@ -111,29 +85,19 @@ diff <(./migrate-to-data-disk.sh --print-cloud-config) user-data.backup
 
 # Step 6. Reboot
 
-Metadata takes effect at the next boot. Reboot from inside the guest: `gcloud compute instances reset` is a power cycle that can truncate a file written seconds earlier, and stopping the instance releases its external address.
-
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'sync; sudo systemctl reboot'
 ```
 
-The connection drops and the command exits non-zero. That is the reboot working. Give it three to five minutes.
+The connection drops and the command exits non-zero. Give it three to five minutes.[¹¹](#user-content-note-reboot)
 
 # Step 7. Check what stopped running
-
-Pulling can retire a service as well as update one. `watchtower` was on by
-default and is now behind a compose profile, so it does not start after this
-update and image updates stop happening silently.
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker ps -a --format "{{.Names}}\t{{.Status}}"'
 ```
 
-Compare that against what you had before. `watchtower` absent is expected. To
-put it back, add `COMPOSE_PROFILES=watchtower` to `.env` and bring the stack up
-again; to leave it off, `renovate.json` raises image updates as pull requests.
-[Operations](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Operations#automatic-image-updates)
-covers both.
+Compare that against what you had before. `watchtower` being absent is expected.[¹²](#user-content-note-watchtower) To put it back, add `COMPOSE_PROFILES=watchtower` to `.env` and bring the stack up again. [Operations](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Operations#automatic-image-updates) covers both choices.
 
 # Step 8. Verify
 
@@ -141,7 +105,7 @@ covers both.
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'df -h /mnt/disks/bwgc; systemctl is-active bwgc.service bwgc-supervise.timer; docker ps --format "{{.Names}}\t{{.Status}}"'
 ```
 
-The disk mounted, both units active, and every container `Up`. Then load your vault in a browser and log in from a real client.
+You should see the disk mounted, both units active, and every container `Up`. Then load your vault in a browser and log in from a real client.
 
 If `docker ps` is short, the stack is still coming up. `sudo journalctl -u bwgc.service -b` shows what happened.
 
@@ -160,3 +124,29 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd /mnt/disks/bwgc/bitwarde
 ```
 
 Then reboot as in Step 6. Your vault data is on the data disk and is not affected by either.
+
+# Notes
+
+<a id="note-scope"></a>**1.** A deployment still in `~/bitwarden_gcloud` that predates the `backup` service follows [A deployment older than mid-2023](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk#a-deployment-older-than-mid-2023) instead, then migrates. This page updates the project's own files on an instance that stays where it is.
+
+<a id="note-owner"></a>**2.** `git` refuses to operate on a repository owned by another user, reporting `detected dubious ownership`. Two different names means the deployment was installed from another machine.
+
+<a id="note-local"></a>**3.** Local modifications are common on a deployment that was hardened by hand before the same changes landed upstream.
+
+<a id="note-backup"></a>**4.** The update rewrites `docker-compose.yml` and the utility scripts. It does not touch your vault, but a fresh backup costs nothing.
+
+<a id="note-supervise"></a>**5.** `bwgc-supervise.timer` runs `compose up -d` every five minutes and would start containers against half-updated files. Deployments without a data disk do not have it.
+
+<a id="note-env"></a>**6.** Your `.env` is not tracked and is never touched by a pull.
+
+<a id="note-gitignore"></a>**7.** `bitwarden/backups` is written by containers running as root, so `git checkout` cannot restore the tracked `.gitignore` inside it. The pull itself still succeeds.
+
+<a id="note-refresh"></a>**8.** The cloud-config carries the disk mount, the startup units and the timers. It is generated by the scripts in `~/bwgc`, a copy you downloaded earlier that does not update itself. Without the refresh you generate the configuration you already have, and the update silently does nothing.
+
+<a id="note-replace"></a>**9.** `add-metadata` replaces the whole key rather than merging, which is why the backup is worth taking.
+
+<a id="note-nochange"></a>**10.** `No change requested` means the generated configuration matches what the instance already has. That is correct when nothing relevant changed, and a sign you skipped the refresh when something did.
+
+<a id="note-reboot"></a>**11.** Metadata takes effect at the next boot. Reboot from inside the guest: `gcloud compute instances reset` is a power cycle that can truncate a file written seconds earlier, and stopping the instance releases its external address. The non-zero exit is the reboot working.
+
+<a id="note-watchtower"></a>**12.** Pulling can retire a service as well as update one. `watchtower` was on by default and is now behind a compose profile, so it does not start after this update. To leave it off, `renovate.json` raises image updates as pull requests instead.
