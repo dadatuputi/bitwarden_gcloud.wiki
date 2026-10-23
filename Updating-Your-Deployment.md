@@ -1,5 +1,7 @@
 Adopting repository changes on a running vault: pull the code, reapply the instance metadata, reboot.
 
+This page is for a deployment already on its data disk at `/mnt/disks/bwgc`. A deployment still in `~/bitwarden_gcloud` that predates the `backup` service follows [A deployment older than mid-2023](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk#a-deployment-older-than-mid-2023) instead, then migrates.
+
 This is not the OS upgrade. [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS) replaces the operating system. This page updates the project's own files on an instance that stays where it is.
 
 # Before you start

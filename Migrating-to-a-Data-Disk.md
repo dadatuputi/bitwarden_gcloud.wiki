@@ -25,6 +25,100 @@ The path printed must be under the home of the user `whoami` reports. If it
 names a different user, run this page and the script from the machine that
 installed, or the commands below will not find the deployment.
 
+## A deployment older than mid-2023
+
+Check whether your deployment has the `backup` service the migration needs:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && git log -1 --format="%h %cs" && grep -c "^  backup:" docker-compose.yml || true'
+```
+
+If the last number is `1`, skip to the next section. If it is `0`, bring the
+deployment up to date first with the steps below, then come back.[^old]
+
+**1. Take a backup by hand.** There is no backup container yet, so stop the
+vault, archive its data and settings, and start it again. The vault is offline
+for a few seconds.
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && docker stop bitwarden && sudo tar czf ~/pre-update.tar.gz --exclude=bitwarden/backups bitwarden .env caddy/Caddyfile; docker start bitwarden; sudo chown "$(id -u)" ~/pre-update.tar.gz'
+gcloud compute scp $INSTANCE:~/pre-update.tar.gz . --zone $ZONE
+```
+
+The archive is not encrypted and holds your vault database, admin token and
+SMTP password. Keep it somewhere private, and delete it once the migration is
+done.
+
+**2. Update the code.** Check for local changes first. Anything listed is
+overwritten or blocks the pull, so copy what you want to keep.
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && git status --porcelain'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && git checkout -- docker-compose.yml && git checkout master && git pull --ff-only origin master && git rev-parse --short HEAD'
+```
+
+A warning that git `could not open directory 'ddns/'` is harmless: the ddns
+container owns that directory.
+
+**3. Replace the old compose.** Old installs aliased `docker-compose` to a
+Compose 1.26.2 image, which cannot read the current `docker-compose.yml`. This
+installs the current shim and removes that alias:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && sh utilities/install-alias.sh'
+```
+
+Do not rewrite `docker-compose.yml` to suit the old compose. The shim reads it
+as it is.
+
+**4. Bring `.env` up to date.** Your `.env` is untracked and was not touched.
+This lists the settings in `.env.template` that your `.env` does not have:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && grep -oE "^#?[A-Z_]+=" .env.template | tr -d "#" | sort -u > /tmp/t && grep -oE "^[A-Z_]+=" .env | sort -u > /tmp/e && comm -23 /tmp/t /tmp/e'
+```
+
+For the migration, only `BACKUP` is needed, and the next section sets it. Read
+the comments in `.env.template` for the rest and add what applies to you.
+
+Three values the old template shipped stop today's containers. Fix any that
+apply before going on:
+
+| In your `.env` | What happens | Fix |
+|---|---|---|
+| `BACKUP_EMAIL_NOTIFY=true` with no `SMTP_HOST` | Backups run but no notice is sent. A backup image from before October 2026 stops every backup instead, including the one the migration takes | Fill in the SMTP settings, or comment the line out |
+| `YUBICO_SERVER=` with no value | Vaultwarden restarts in a loop | Comment the line out |
+| `EMAIL=` with no value | Caddy restarts in a loop | Set it to your address |
+
+The first can be done in one command:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && grep -q "^SMTP_HOST=." .env || sed -i "s/^BACKUP_EMAIL_NOTIFY=true/#BACKUP_EMAIL_NOTIFY=true/" .env'
+```
+
+**5. Recreate the stack with the new compose.**
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd ~/bitwarden_gcloud && docker-compose up -d --remove-orphans && docker ps --format "{{.Names}}\t{{.Status}}"'
+```
+
+The old deployment ran `watchtower` by default. It is now opt-in, and
+`--remove-orphans` does not stop it, because the service is still in the file.
+Remove it unless you mean to keep automatic image updates (see
+[Operations](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Operations#automatic-image-updates)):
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker rm -f watchtower'
+```
+
+Log in to your vault to check it still works. Then continue with the next
+section, which turns the backup on.
+
+[^old]: The `backup` service was added in July 2023. Before that, backups ran
+    inside the vaultwarden container, and the migration script cannot use that
+    mechanism. The update is needed before the migration, not after, because
+    the migration takes its safety backup through the `backup` container.
+
 ---
 
 The migration also needs backups switched on, because it takes and verifies one
@@ -147,13 +241,13 @@ NOTE: this instance has a 30 GB boot disk, so a 15 GB data disk
 puts you at 45 GB against a 30 GB free allowance.
 ...
 Continue with a 15 GB data disk? [y/N] y
-Vault is 1 GB; data disk will be 15GB (boot 30 GB, free tier 30 GB).
+Vault is 850 MB; data disk will be 15GB (boot 30 GB, free tier 30 GB).
 ```
 
 On a 10 GB boot disk there is no warning and you see only the summary:
 
 ```
-Vault is 1 GB; data disk will be 15GB (boot 10 GB, free tier 30 GB).
+Vault is 850 MB; data disk will be 15GB (boot 10 GB, free tier 30 GB).
 ```
 
 If your vault is close to filling the default, it offers to expand and warns you why that matters:
@@ -281,6 +375,27 @@ From now on, changing milestone is one script and no data migration.
 ---
 
 # Reference
+
+## What the script does
+
+The script is a checked, re-runnable version of the steps below. If you would
+rather do the move yourself, this is the whole of it. Read the script for the
+exact commands and the checks between them.
+
+| Script step | What happens |
+|---|---|
+| Checks | Finds the deployment, installs the compose shim, and refuses to start without a running `backup` container. |
+| 1/7 | Prunes unused Docker images and the build cache, and empties `bitwarden/bitwarden.log`. |
+| 2/7 | Runs `docker exec backup ash /backup.sh local`, confirms the archive holds `db.sqlite3`, and downloads it with `gcloud compute scp`. |
+| 3/7 | `gcloud compute disks create` a `pd-standard` disk, then `instances attach-disk` with `--device-name` set to the disk name, so it appears at `/dev/disk/by-id/google-<disk>`. |
+| 4/7 | Formats it ext4 if it is blank, mounts it at `/mnt/disks/bwgc`, runs `compose down`, `sudo rsync -a` the deployment onto it (leaving out `bitwarden/backups/`), checks the copy, and sets `BWGC_RESTART_POLICY=no` in the copied `.env`. |
+| 5/7 | Writes the output of `--print-cloud-config` to the instance's `user-data` metadata and removes `startup-script`. That cloud-config mounts the disk and starts the stack on every boot. |
+| 6/7 | Reboots and waits for the mount and `bwgc.service`. |
+| 7/7 | Offers to replace `~/bitwarden_gcloud` with a symlink to the data disk. |
+
+Step 5 is the one that cannot be skipped. Container-Optimized OS resets `/etc`
+on every boot, so a mount added any other way is gone after the next reboot,
+and the stack then starts against an empty directory.
 
 ## Sizing
 
