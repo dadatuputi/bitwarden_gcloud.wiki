@@ -348,8 +348,11 @@ docker-compose version
 Create `.env` now, before you leave this step:
 
 ```
-cp .env.template .env
+cp .env.template .env && chmod 600 .env
 ```
+
+`.env` holds your admin token and your SMTP and backup credentials, so keep it
+readable by its owner only. The stack also tightens it before every start.
 
 `bwgc-supervise.timer` starts the stack within five minutes of the clone. If
 `.env` does not exist when it fires, Docker creates the missing bind source as a
