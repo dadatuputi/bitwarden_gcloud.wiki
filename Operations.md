@@ -32,29 +32,21 @@ that a restore will not bring your settings back.
 
 ## Automatic image updates
 
-`watchtower` no longer starts by default. It holds the Docker socket and
-deploys whatever appears on a floating tag without review, so an upstream
-compromise would reach the host. It is still available:
+`watchtower` runs by default. Every Sunday at 03:00 (`WATCHTOWER_SCHEDULE` in
+`.env`) it pulls new images and recreates the containers that use them.[¹](#user-content-note-watchtower)
+
+To have it report updates without applying them, set this in `.env` and bring
+the stack up again:
 
 ```
-docker-compose --profile watchtower up -d
+WATCHTOWER_MONITOR_ONLY=true
 ```
 
-The reviewed alternative is `renovate.json`, which raises image updates as
-pull requests against pinned digests.
-
-If you are upgrading an existing deployment and want watchtower gone, remove it
-explicitly:
+Then apply updates yourself:
 
 ```
-docker-compose stop watchtower && docker-compose rm -f watchtower
+docker-compose pull && docker-compose up -d
 ```
-
-`--remove-orphans` does not do this. Compose v2 reads the `profiles` key and
-treats a gated service as one it knows about but was not asked to start, not as
-an orphan, so it leaves the running container alone. This was confirmed against
-Compose v2.36.1; a plain `docker-compose up -d --remove-orphans` left a running
-watchtower untouched.
 
 ## Restoring a backup
 
@@ -269,3 +261,7 @@ Set `BACKUP_EMAIL_NOTIFY=true`, and check the newest timestamp in
 ```
 $ ls -laht bitwarden/backups/ | head -3
 ```
+
+## Notes
+
+<a id="note-watchtower"></a>**1.** This is how security rebuilds reach a deployment nobody logs into. The cost is trust: `watchtower` holds the Docker socket and deploys whatever a publisher pushes, unreviewed, so a compromised upstream image would reach the host.

@@ -192,7 +192,7 @@ The archive is not encrypted and holds your vault database, admin token and SMTP
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && git status --porcelain'
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && git checkout -- docker-compose.yml && git checkout master && git pull --ff-only origin master && git rev-parse --short HEAD'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && git checkout -- docker-compose.yml && git fetch -q --tags origin && git checkout -q "$(git tag -l "v*" --sort=-v:refname | head -1)" && git describe --tags'
 ```
 
 A warning that git `could not open directory 'ddns/'` is harmless.[¹³](#user-content-note-ddns)
@@ -227,14 +227,13 @@ The first fix in one command:
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd ~/bitwarden_gcloud && grep -q "^SMTP_HOST=." .env || sed -i "s/^BACKUP_EMAIL_NOTIFY=true/#BACKUP_EMAIL_NOTIFY=true/" .env'
 ```
 
-**5. Recreate the stack and remove watchtower.**
+**5. Recreate the stack.**
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command '. ~/.bwgc-compose.sh; cd ~/bitwarden_gcloud && docker-compose up -d --remove-orphans && docker ps --format "{{.Names}}\t{{.Status}}"'
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker rm -f watchtower'
 ```
 
-Skip the second command if you want to keep automatic image updates; see [Operations](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Operations#automatic-image-updates).[¹⁶](#user-content-note-watchtower)
+This also brings `watchtower` back.[¹⁶](#user-content-note-watchtower)
 
 Log in to your vault to check it still works, then return to [4. Turn backups on](#4-turn-backups-on).
 
@@ -362,6 +361,6 @@ migrate-to-data-disk.sh
 
 <a id="note-notify"></a>**15.** A backup image from before October 2026 stops every backup instead, including the one the migration takes.
 
-<a id="note-watchtower"></a>**16.** The old deployment ran `watchtower` by default. It is now opt-in, and `--remove-orphans` does not stop it, because the service is still in the file.
+<a id="note-watchtower"></a>**16.** The old deployment ran the abandoned `containrrr/watchtower`, which no longer works with current Docker. Recreating the stack replaces it with `nickfedor/watchtower`. To stop it updating, see [Operations](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Operations#automatic-image-updates).
 
 <a id="note-etc"></a>**17.** Container-Optimized OS resets `/etc` on every boot, so a mount added any other way is gone after the next reboot, and the stack then starts against an empty directory.

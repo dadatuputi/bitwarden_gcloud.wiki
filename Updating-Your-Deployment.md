@@ -1,4 +1,4 @@
-Adopting repository changes on a running vault: pull the code, reapply the instance metadata, reboot.
+Moving a running vault to a new release: check out its tag, reapply the instance metadata, reboot.
 
 This page is for a deployment already on its data disk at `/mnt/disks/bwgc`.[¹](#user-content-note-scope) It is not the OS upgrade, which is [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS).
 
@@ -17,10 +17,18 @@ The two names should match. If they differ, connect from the machine that instal
 # Step 1. See what you have
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd /mnt/disks/bwgc/bitwarden_gcloud && git fetch -q origin && git rev-parse --abbrev-ref HEAD && git rev-list --count HEAD..origin/master && git status --porcelain'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd /mnt/disks/bwgc/bitwarden_gcloud && git fetch -q --tags origin && git describe --tags --always && git tag -l "v*" --sort=-v:refname | head -1 && git status --porcelain'
 ```
 
-This prints the branch, how many commits you are behind `origin/master`, and any local modifications. Note the commit for rolling back. If there are local modifications, compare them against what `master` already carries:[³](#user-content-note-local)
+This prints the release or commit you are on, the newest release, and any local modifications. Note the first line for rolling back. Set the newest release for the steps below:
+
+```
+export TAG=v3.0.0
+```
+
+Read the **Before you update** section of each [release](https://github.com/dadatuputi/bitwarden_gcloud/releases) newer than yours.[¹³](#user-content-note-versions)
+
+If there are local modifications, compare them against the release:[³](#user-content-note-local)
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd /mnt/disks/bwgc/bitwarden_gcloud && git diff'
@@ -43,15 +51,17 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'sudo systemctl stop bwgc-su
 
 Skip this if `systemctl list-unit-files bwgc-supervise.timer` reports nothing.[⁵](#user-content-note-supervise)
 
-# Step 4. Pull
+# Step 4. Check out the release
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd /mnt/disks/bwgc/bitwarden_gcloud && git checkout -- docker-compose.yml && git checkout master && git pull --ff-only origin master && git rev-parse --short HEAD'
+gcloud compute ssh $INSTANCE --zone $ZONE --command "cd /mnt/disks/bwgc/bitwarden_gcloud && git checkout -- docker-compose.yml && git checkout -q $TAG && git describe --tags"
 ```
+
+It should print the release you set.[¹⁴](#user-content-note-detached)
 
 To keep a local change instead, commit it first and expect to resolve a conflict.[⁶](#user-content-note-env)
 
-If the pull reports `Permission denied` on `bitwarden/backups/.gitignore`, restore that file:[⁷](#user-content-note-gitignore)
+If the checkout reports `Permission denied` on `bitwarden/backups/.gitignore`, restore that file:[⁷](#user-content-note-gitignore)
 
 ```
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd /mnt/disks/bwgc/bitwarden_gcloud && sudo git checkout -- bitwarden/backups/.gitignore && git status --porcelain'
@@ -64,7 +74,7 @@ Refresh the scripts in `~/bwgc` first:[⁸](#user-content-note-refresh)
 ```
 cd ~/bwgc
 for f in lib-bwgc-cloudinit.sh migrate-to-data-disk.sh upgrade-cos.sh install-cos-update-reboot.sh; do
-  curl -fsSLO "https://raw.githubusercontent.com/dadatuputi/bitwarden_gcloud/master/utilities/$f"
+  curl -fsSLO "https://raw.githubusercontent.com/dadatuputi/bitwarden_gcloud/$TAG/utilities/$f"
 done
 chmod +x migrate-to-data-disk.sh upgrade-cos.sh install-cos-update-reboot.sh
 ```
@@ -97,7 +107,7 @@ The connection drops and the command exits non-zero. Give it three to five minut
 gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker ps -a --format "{{.Names}}\t{{.Status}}"'
 ```
 
-Compare that against what you had before. `watchtower` being absent is expected.[¹²](#user-content-note-watchtower) To put it back, add `COMPOSE_PROFILES=watchtower` to `.env` and bring the stack up again. [Operations](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Operations#automatic-image-updates) covers both choices.
+Compare that against what you had before. `watchtower` should be listed.[¹²](#user-content-note-watchtower)
 
 # Step 8. Verify
 
@@ -120,7 +130,7 @@ gcloud compute instances add-metadata $INSTANCE --zone $ZONE --metadata-from-fil
 The code:
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd /mnt/disks/bwgc/bitwarden_gcloud && git checkout <the commit Step 1 printed>'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd /mnt/disks/bwgc/bitwarden_gcloud && git checkout <the release or commit Step 1 printed>'
 ```
 
 Then reboot as in Step 6. Your vault data is on the data disk and is not affected by either.
@@ -137,9 +147,9 @@ Then reboot as in Step 6. Your vault data is on the data disk and is not affecte
 
 <a id="note-supervise"></a>**5.** `bwgc-supervise.timer` runs `compose up -d` every five minutes and would start containers against half-updated files. Deployments without a data disk do not have it.
 
-<a id="note-env"></a>**6.** Your `.env` is not tracked and is never touched by a pull.
+<a id="note-env"></a>**6.** Your `.env` is not tracked and is never touched by a checkout.
 
-<a id="note-gitignore"></a>**7.** `bitwarden/backups` is written by containers running as root, so `git checkout` cannot restore the tracked `.gitignore` inside it. The pull itself still succeeds.
+<a id="note-gitignore"></a>**7.** `bitwarden/backups` is written by containers running as root, so `git checkout` cannot restore the tracked `.gitignore` inside it. The checkout itself still succeeds.
 
 <a id="note-refresh"></a>**8.** The cloud-config carries the disk mount, the startup units and the timers. It is generated by the scripts in `~/bwgc`, a copy you downloaded earlier that does not update itself. Without the refresh you generate the configuration you already have, and the update silently does nothing.
 
@@ -149,4 +159,8 @@ Then reboot as in Step 6. Your vault data is on the data disk and is not affecte
 
 <a id="note-reboot"></a>**11.** Metadata takes effect at the next boot. Reboot from inside the guest: `gcloud compute instances reset` is a power cycle that can truncate a file written seconds earlier, and stopping the instance releases its external address. The non-zero exit is the reboot working.
 
-<a id="note-watchtower"></a>**12.** Pulling can retire a service as well as update one. `watchtower` was on by default and is now behind a compose profile, so it does not start after this update. To leave it off, `renovate.json` raises image updates as pull requests instead.
+<a id="note-watchtower"></a>**12.** `watchtower` applies image updates, and runs by default from v3.0.0. An older deployment may still run the abandoned `containrrr/watchtower`, which no longer works with current Docker; this update replaces it. To stop it updating, see [Operations](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Operations#automatic-image-updates).
+
+<a id="note-versions"></a>**13.** The major version changes when an existing deployment has to do something by hand. Minor and patch releases need only this page.
+
+<a id="note-detached"></a>**14.** git reports a detached HEAD. That is expected: the deployment sits on a release, not a branch. To follow unreleased changes instead, check out `master` and pull it.

@@ -30,13 +30,13 @@ A free account with your domain on it, and [cloudflared](https://developers.clou
 
 ## The tunnel overlay file
 
-Your deployment pulled from `master`, so it has `docker-compose.tunnel.yml`:
+Check that you have `docker-compose.tunnel.yml`. It ships with v3.0.0; if it is missing, [update](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Updating-Your-Deployment) first:
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd /mnt/disks/bwgc/bitwarden_gcloud && git pull && ls docker-compose.tunnel.yml'
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd /mnt/disks/bwgc/bitwarden_gcloud && git describe --tags --always && ls docker-compose.tunnel.yml'
 ```
 
-Pulling that file changes nothing on its own. The tunnel is selected by one line in `.env`, and until you add it your deployment runs exactly as it does today.
+The file changes nothing on its own. The tunnel is selected by one line in `.env`, and until you add it your deployment runs exactly as it does today.
 
 ---
 
@@ -115,7 +115,7 @@ docker-compose up -d
 docker ps
 ```
 
-Three containers: `bitwarden`, `backup`, `cloudflared`. Four if you opted into `watchtower`.
+Four containers: `bitwarden`, `backup`, `cloudflared` and `watchtower`.
 
 Confirm the tunnel has registered with Cloudflare before you move DNS:
 
