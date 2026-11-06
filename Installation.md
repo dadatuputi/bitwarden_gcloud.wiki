@@ -49,7 +49,7 @@ What that means for you:
 | Largest file you can store in the vault | no limit | 100 MB |
 | When Google gives the instance a new address | the vault is unreachable until DDNS updates the record | nothing happens |
 | Who can read your traffic in transit | nobody but you | Cloudflare, at its edge |
-| Containers on a 1 GB instance | 6 | 3 |
+| Containers on a 1 GB instance | 7 | 4 |
 
 In technical terms:
 
@@ -328,7 +328,7 @@ the only manual step.
 
 # Step 8. Install the project onto the data disk
 
-The deployment lives at `/mnt/disks/bwgc/bitwarden_gcloud`, which is the path every other page uses. The symlink below is a convenience in your own home directory; it is not created for anyone who connects under a different login name.
+The deployment lives at `/mnt/disks/bwgc/bitwarden_gcloud`, which is the path every other page uses. The symlink below is a convenience in your own home directory. After the next boot the cloud-config links it into every other home too, and into a new one at its first login.
 
 ```
 cd /mnt/disks/bwgc
@@ -336,6 +336,14 @@ git clone https://github.com/dadatuputi/bitwarden_gcloud.git
 ln -sfn /mnt/disks/bwgc/bitwarden_gcloud ~/bitwarden_gcloud
 cd /mnt/disks/bwgc/bitwarden_gcloud
 ```
+
+Check out the newest release. `master` can carry changes that are not yet released:
+
+```
+git checkout -q "$(git tag -l 'v*' --sort=-v:refname | head -1)" && git describe --tags
+```
+
+git reports a detached HEAD. That is expected: the deployment sits on a release, and [Updating Your Deployment](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Updating-Your-Deployment) moves it to the next one.
 
 Set up the `docker-compose` alias:
 
@@ -485,8 +493,8 @@ cloud-init got there first. It starts the stack itself once a deployment
 exists, and on a fast run you can arrive during that. Run the same command again
 and it completes.
 
-Check you got the stack you meant. On the Caddy path this lists six services;
-on the tunnel path, three:
+Check you got the stack you meant. On the Caddy path this lists seven services;
+on the tunnel path, four:
 
 ```
 docker-compose config --services

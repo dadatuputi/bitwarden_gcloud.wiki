@@ -105,11 +105,17 @@ Keep the `. ~/.bwgc-compose.sh` prefix. [Running compose commands yourself](#run
 
 # Step 5. Download the scripts
 
+Find the newest release, then download its scripts:
+
 ```
+export TAG=$(git ls-remote --tags --refs --sort=-v:refname https://github.com/dadatuputi/bitwarden_gcloud 'v*' | head -1 | sed 's|.*/||')
+echo "$TAG"
 mkdir -p ~/bwgc && cd ~/bwgc
-for f in lib-bwgc-cloudinit.sh migrate-to-data-disk.sh upgrade-cos.sh install-cos-update-reboot.sh; do curl -fsSLO "https://raw.githubusercontent.com/dadatuputi/bitwarden_gcloud/master/utilities/$f"; done
+for f in lib-bwgc-cloudinit.sh migrate-to-data-disk.sh upgrade-cos.sh install-cos-update-reboot.sh; do curl -fsSLO "https://raw.githubusercontent.com/dadatuputi/bitwarden_gcloud/$TAG/utilities/$f"; done
 chmod +x migrate-to-data-disk.sh upgrade-cos.sh install-cos-update-reboot.sh
 ```
+
+`echo` should print a release such as `v3.0.0`. If it printed a blank line, the lookup failed and nothing new was downloaded; run the block again. Files from an earlier session would still be listed below, so check `echo` rather than the listing.[¹²](#user-content-note-tag)
 
 Check you have all four:[⁹](#user-content-note-four)
 
@@ -192,3 +198,5 @@ Your session variables (`INSTANCE`, `ZONE`) last as long as this Cloud Shell tab
 <a id="note-noninteractive"></a>**10.** `gcloud compute ssh --command` runs a non-interactive shell, which reads no startup files at all. Container-Optimized OS has nowhere to put a `docker-compose` executable that would help: every directory on `PATH` is on the read-only root, and `/home` and `/var` are both mounted `noexec`. So the project installs a shell function, and a one-liner has to source it.
 
 <a id="note-missing"></a>**11.** The file lives on the instance rather than the data disk, so anything that rebuilds the home directory loses it. The upgrade puts it back on the replacement itself, so this is for repairs rather than part of the documented upgrade path.
+
+<a id="note-tag"></a>**12.** The scripts come from the same release that [Installation](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation) and [Updating Your Deployment](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Updating-Your-Deployment) check out on the instance, so the cloud-config they generate matches the deployment it starts. `master` can carry unreleased changes.

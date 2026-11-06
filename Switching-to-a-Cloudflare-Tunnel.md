@@ -102,7 +102,7 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.tunnel.yml
 TUNNEL_TOKEN=<the token from Step 1>
 ```
 
-Check you are about to get what you expect, three services rather than six:
+Check you are about to get what you expect, four services rather than seven:
 
 ```
 docker-compose config --services
@@ -360,7 +360,7 @@ docker-compose up -d
 docker ps
 ```
 
-Six containers, including `proxy`, and no `cloudflared` left at all. If `cloudflared` is still listed, the supervisor ran `up -d` between your `down` and your edit, so it started the tunnel stack again. Remove it directly, since compose can no longer see it, and check the supervisor is stopped:
+Seven containers, including `proxy` and `watchtower`, and no `cloudflared` left at all. If `cloudflared` is still listed, the supervisor ran `up -d` between your `down` and your edit, so it started the tunnel stack again. Remove it directly, since compose can no longer see it, and check the supervisor is stopped:
 
 ```
 docker rm -f cloudflared

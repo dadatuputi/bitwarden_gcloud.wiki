@@ -35,6 +35,14 @@ that a restore will not bring your settings back.
 `watchtower` runs by default. Every Sunday at 03:00 (`WATCHTOWER_SCHEDULE` in
 `.env`) it pulls new images and recreates the containers that use them.[¹](#user-content-note-watchtower)
 
+It updates within the tag each image follows, and never changes the tag. The
+project's own images (`bwgc_backup`, `bwgc_caddy`, `bwgc_countryblock`) follow
+their major version, such as `:1`, from v3.1.0, so a rebuild or a compatible
+change reaches you and a breaking one waits for a release here that moves the
+tag.[²](#user-content-note-tags) Deployments on v3.0.0 follow `:master`, which
+is still rebuilt for security fixes but also gets every merge to the image
+repositories, released or not. Update to the newest release to move onto `:1`.
+
 To have it report updates without applying them, set this in `.env` and bring
 the stack up again:
 
@@ -91,7 +99,7 @@ apply it, and installs nothing itself:
 $ ~/bwgc/install-cos-update-reboot.sh
 ```
 
-See [utilities/README-cos-updates.md](utilities/README-cos-updates.md), which
+See [utilities/README-cos-updates.md](https://github.com/dadatuputi/bitwarden_gcloud/blob/master/utilities/README-cos-updates.md), which
 also explains why this does not move the host across COS milestones.
 
 Moving to a newer milestone is a rebuild rather than an update, because a
@@ -265,3 +273,5 @@ $ ls -laht bitwarden/backups/ | head -3
 ## Notes
 
 <a id="note-watchtower"></a>**1.** This is how security rebuilds reach a deployment nobody logs into. The cost is trust: `watchtower` holds the Docker socket and deploys whatever a publisher pushes, unreviewed, so a compromised upstream image would reach the host.
+
+<a id="note-tags"></a>**2.** Third-party images follow their publishers' floating tags (`vaultwarden/server:latest-alpine`, `crazymax/fail2ban:latest`, `linuxserver/ddclient`, and `cloudflare/cloudflared:latest` on the tunnel path), so those publishers decide what reaches you. `watchtower` itself is pinned to a release and moves only when this project's `docker-compose.yml` does.

@@ -318,6 +318,7 @@ On the instance:[¹⁴](#user-content-note-restore-dir)
 ```
 git clone https://github.com/dadatuputi/bitwarden_gcloud.git ~/bwgc-restore
 cd ~/bwgc-restore
+git checkout -q "$(git tag -l 'v*' --sort=-v:refname | head -1)" && git describe --tags
 mkdir -p bitwarden/backups
 mv ~/bw_backup_* bitwarden/backups/
 ```

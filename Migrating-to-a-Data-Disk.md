@@ -171,7 +171,15 @@ Do not run that unless `/mnt/disks/bwgc` reported `is a mountpoint`. Otherwise i
 
 Your vault now runs from `/mnt/disks/bwgc/bitwarden_gcloud`.
 
-Next: [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS). Cloud Shell is already set up, so start at Part 1 there.
+Check which release it is on:
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd /mnt/disks/bwgc/bitwarden_gcloud && git describe --tags --always'
+```
+
+`v2.0.3-41-gabc1234` means 41 commits past v2.0.3. Anything older than the newest [release](https://github.com/dadatuputi/bitwarden_gcloud/releases) means the migration moved your files as they were, and you should update next with [Updating Your Deployment](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Updating-Your-Deployment).[¹⁸](#user-content-note-update-after)
+
+Then: [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS). Cloud Shell is already set up, so start at Part 1 there.
 
 ---
 
@@ -364,3 +372,5 @@ migrate-to-data-disk.sh
 <a id="note-watchtower"></a>**16.** The old deployment ran the abandoned `containrrr/watchtower`, which no longer works with current Docker. Recreating the stack replaces it with `nickfedor/watchtower`. To stop it updating, see [Operations](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Operations#automatic-image-updates).
 
 <a id="note-etc"></a>**17.** Container-Optimized OS resets `/etc` on every boot, so a mount added any other way is gone after the next reboot, and the stack then starts against an empty directory.
+
+<a id="note-update-after"></a>**18.** The migration copies the deployment and does not update it. A deployment on code from before January 2026 still runs the abandoned `containrrr/watchtower`, which no longer works with current Docker, so its images get no security updates until the update replaces it.

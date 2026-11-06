@@ -17,8 +17,8 @@ Two consequences follow. Changing the running system by hand does not survive a 
 | Section | Runs | Contents |
 |---|---|---|
 | `bootcmd` | every boot, before the rest of cloud-init | `fsck` the data disk, create the mount point, mount it |
-| `write_files` | every boot | four scripts under `/var/lib/bwgc`, five systemd units under `/etc/systemd/system` |
-| `runcmd` | every boot | reload systemd, start the stack, enable the supervisor and update-reboot timers |
+| `write_files` | every boot | six scripts under `/var/lib/bwgc`, a login script under `/etc/profile.d`, five systemd units under `/etc/systemd/system` |
+| `runcmd` | every boot | reload systemd, start the stack, enable the supervisor and update-reboot timers, link the deployment into each home |
 
 Print the exact document for your own instance rather than reading it here:
 
@@ -38,12 +38,15 @@ The disk is addressed by its device name under `/dev/disk/by-id/`, not by `/dev/
 
 ### write_files
 
-Nine files, rewritten every boot because those under `/etc` would otherwise be lost:
+Twelve files, rewritten every boot because those under `/etc` would otherwise be lost:
 
 - `/var/lib/bwgc/compose.sh` runs `docker compose` against the deployment on the data disk. COS ships no compose binary, so it comes from the `docker:cli` image.
 - `/var/lib/bwgc/start-stack.sh` brings the vault up once the disk is mounted.
 - `/var/lib/bwgc/supervise-stack.sh` restarts anything that has since stopped.
+- `/var/lib/bwgc/make-private.sh` closes the deployment directory and `.env` to other local users. The start and supervise scripts run it before every start.
 - `/var/lib/bwgc/cos-update-reboot.sh` asks `update_engine_client` whether an OS update has been staged, and reboots only if one has.
+- `/var/lib/bwgc/link-homes.sh` points `~/bitwarden_gcloud` at the deployment in every home present at boot.
+- `/etc/profile.d/bwgc-link.sh` does the same for a home created later, the first time its user logs in, and loads the `docker-compose` shim in interactive shells.
 - `/etc/systemd/system/bwgc.service` runs the start script, and stops the stack on shutdown.
 - `/etc/systemd/system/bwgc-supervise.service` and `.timer` run the supervisor every five minutes.
 - `/etc/systemd/system/cos-update-reboot.service` and `.timer` run the update check daily.
@@ -57,6 +60,7 @@ systemctl daemon-reload
 systemctl enable --now bwgc.service
 systemctl enable --now bwgc-supervise.timer
 systemctl enable --now cos-update-reboot.timer
+/bin/sh /var/lib/bwgc/link-homes.sh
 ```
 
 `runcmd` is the first stage that runs after `write_files`, so the units exist by then. It also runs after `bootcmd`, so the data disk is already mounted when the stack starts.
@@ -114,7 +118,7 @@ A boot now looks like this:
 21s  docker.service started, no containers
 30s  cloud-init mounts the data disk
 32s  bwgc.service starts the stack
-39s  the stack up (six containers on the Caddy path, three on a tunnel)
+39s  the stack up (seven containers on the Caddy path, four on a tunnel)
 ```
 
 ## Reading the metadata on a running instance

@@ -23,8 +23,11 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'cd /mnt/disks/bwgc/bitwarde
 This prints the release or commit you are on, the newest release, and any local modifications. Note the first line for rolling back. Set the newest release for the steps below:
 
 ```
-export TAG=v3.0.0
+export TAG=$(git ls-remote --tags --refs --sort=-v:refname https://github.com/dadatuputi/bitwarden_gcloud 'v*' | head -1 | sed 's|.*/||')
+echo "$TAG"
 ```
+
+It should print the same release as the second line above.
 
 Read the **Before you update** section of each [release](https://github.com/dadatuputi/bitwarden_gcloud/releases) newer than yours.[¹³](#user-content-note-versions)
 
@@ -54,7 +57,7 @@ Skip this if `systemctl list-unit-files bwgc-supervise.timer` reports nothing.[�
 # Step 4. Check out the release
 
 ```
-gcloud compute ssh $INSTANCE --zone $ZONE --command "cd /mnt/disks/bwgc/bitwarden_gcloud && git checkout -- docker-compose.yml && git checkout -q $TAG && git describe --tags"
+gcloud compute ssh $INSTANCE --zone $ZONE --command "cd /mnt/disks/bwgc/bitwarden_gcloud && git checkout -- docker-compose.yml && git checkout -q ${TAG:?} && git describe --tags"
 ```
 
 It should print the release you set.[¹⁴](#user-content-note-detached)
@@ -117,6 +120,12 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'df -h /mnt/disks/bwgc; syst
 
 You should see the disk mounted, both units active, and every container `Up`. Then load your vault in a browser and log in from a real client.
 
+A release that moves an image to a new tag leaves the old image behind on the boot disk. Once every container is `Up`, remove images no container uses:[¹⁵](#user-content-note-prune)
+
+```
+gcloud compute ssh $INSTANCE --zone $ZONE --command 'docker image prune -af'
+```
+
 If `docker ps` is short, the stack is still coming up. `sudo journalctl -u bwgc.service -b` shows what happened.
 
 # Rolling back
@@ -159,8 +168,10 @@ Then reboot as in Step 6. Your vault data is on the data disk and is not affecte
 
 <a id="note-reboot"></a>**11.** Metadata takes effect at the next boot. Reboot from inside the guest: `gcloud compute instances reset` is a power cycle that can truncate a file written seconds earlier, and stopping the instance releases its external address. The non-zero exit is the reboot working.
 
-<a id="note-watchtower"></a>**12.** `watchtower` applies image updates, and runs by default from v3.0.0. An older deployment may still run the abandoned `containrrr/watchtower`, which no longer works with current Docker; this update replaces it. To stop it updating, see [Operations](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Operations#automatic-image-updates).
+<a id="note-watchtower"></a>**12.** `watchtower` applies image updates, and runs by default from v3.0.0. A deployment on code from before January 2026 may still run the abandoned `containrrr/watchtower`, which no longer works with current Docker; this update replaces it. To stop it updating, see [Operations](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Operations#automatic-image-updates).
 
 <a id="note-versions"></a>**13.** The major version changes when an existing deployment has to do something by hand. Minor and patch releases need only this page.
 
 <a id="note-detached"></a>**14.** git reports a detached HEAD. That is expected: the deployment sits on a release, not a branch. To follow unreleased changes instead, check out `master` and pull it.
+
+<a id="note-prune"></a>**15.** v3.1.0 is one such release: the project's own images move from `:master` to their major version tag, `:1`. `watchtower` removes the images it replaces, but not one that a checkout stopped using. The boot disk is 10 GB on current installs, so the leftovers are worth clearing. Anything removed that is needed later is pulled again.
