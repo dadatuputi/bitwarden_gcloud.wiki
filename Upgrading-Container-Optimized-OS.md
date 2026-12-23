@@ -245,8 +245,11 @@ curl -sI https://$DOMAIN/admin | grep -i x-frame-options
 ```
 
 ```
-x-frame-options: DENY
+x-frame-options: SAMEORIGIN
 ```
+
+Releases up to v3.1.0 print `DENY`, which blocks security-key and Duo
+login in the web vault and browser extension. Update the deployment to fix it.
 
 ## Step 14. Log in from a real client
 
@@ -487,6 +490,8 @@ upgrade-cos.sh
                         device name for the new boot disk
   --reboot-time HH:MM   OS update reboot window, default 06:00
   --delete-first        destroy the old instance first. THIS IS THE DEFAULT.
+  --ssh-user USER       the login that owns the deployment, when it is not
+                        your local username (newer than v3.1.0)
   --yes                 skip prompts
 ```
 

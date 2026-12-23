@@ -2,6 +2,12 @@ Moving a running vault to a new release: check out its tag, reapply the instance
 
 This page is for a deployment already on its data disk at `/mnt/disks/bwgc`.[¹](#user-content-note-scope) It is not the OS upgrade, which is [Upgrading Container-Optimized OS](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Upgrading-Container-Optimized-OS).
 
+> **Older images stop on 30 June 2027.** The `:master` tags of `bwgc_backup`,
+> `bwgc_caddy` and `bwgc_countryblock`, and the whole `bwgc_vaultwarden`
+> image, get no builds or security updates after that date. If your
+> `docker-compose.yml` names either, update
+> with this page before then to move to the maintained `:1` images.
+
 # Before you start
 
 Open a Cloud Shell session with `INSTANCE` and `ZONE` exported, from [Cloud Shell Setup](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Cloud-Shell-Setup).

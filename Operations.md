@@ -40,8 +40,9 @@ project's own images (`bwgc_backup`, `bwgc_caddy`, `bwgc_countryblock`) follow
 their major version, such as `:1`, from v3.1.0, so a rebuild or a compatible
 change reaches you and a breaking one waits for a release here that moves the
 tag.[²](#user-content-note-tags) Deployments on v3.0.0 follow `:master`, which
-is still rebuilt for security fixes but also gets every merge to the image
-repositories, released or not. Update to the newest release to move onto `:1`.
+is rebuilt for security fixes until 30 June 2027 and then stops, and gets
+every merge to the image repositories, released or not. Update to the newest
+release to move onto `:1`.
 
 To have it report updates without applying them, set this in `.env` and bring
 the stack up again:

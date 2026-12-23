@@ -1,5 +1,12 @@
 Bitwarden, self-hosted on a Google Cloud Always Free `e2-micro`. About an hour to set up, then free to run on the default Caddy path if you keep egress under 1 GB a month and away from China and Australia. The Cloudflare Tunnel path is an alternative that costs a little every month.
 
+> **Older images stop on 30 June 2027.** The `:master` tags of `bwgc_backup`,
+> `bwgc_caddy` and `bwgc_countryblock`, and the whole `bwgc_vaultwarden`
+> image, get no builds or security updates after that date. If your
+> `docker-compose.yml` names either, follow
+> [Updating Your Deployment](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Updating-Your-Deployment)
+> before then to move to the maintained `:1` images.
+
 **Start at [Installation](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Installation).** It walks the whole build and tells you when to detour to the pages below.
 
 - Read before you start

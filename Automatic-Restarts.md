@@ -24,6 +24,12 @@ cd ~/bwgc
 ./install-cos-update-reboot.sh
 ```
 
+The cloud-config also mounts the vault data disk and starts the stack from it,
+so it is only for a deployment already on one. A deployment still in the home
+directory gets the timer from
+[Migrating to a Data Disk](https://github.com/dadatuputi/bitwarden_gcloud/wiki/Migrating-to-a-Data-Disk)
+instead.
+
 This prints a cloud-config and the `gcloud` command to apply it. It installs
 nothing onto the instance itself: the timer is declared in instance metadata so
 that it survives a reboot, which a unit written to `/etc/systemd/system` does
@@ -46,8 +52,9 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'sync; sudo systemctl reboot
 
 The connection drops and the command exits non-zero. That is the reboot working.
 
-The script prints a `stop` then `start` pair instead. Follow this page rather
-than that output: stopping the instance releases its ephemeral external address.
+Releases up to v3.1.0 of the script print a `stop` then `start` pair instead.
+Follow this page rather than that output: stopping the instance releases its
+ephemeral external address.
 Do not use `gcloud compute instances reset` either, which is a power cycle that
 can truncate a file written seconds earlier.
 
@@ -90,6 +97,9 @@ different time and reapply:
 ```
 BWGC_REBOOT_TIME=03:00 ./install-cos-update-reboot.sh
 ```
+
+The time must be `HH:MM` in 24-hour form. Releases up to v3.1.0 accept anything,
+and a value such as `03:00:00` writes a timer that never runs.
 
 # What this does not cover
 

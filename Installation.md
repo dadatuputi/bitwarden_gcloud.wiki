@@ -605,7 +605,7 @@ gcloud compute ssh $INSTANCE --zone $ZONE --command 'systemctl list-timers cos-u
 You should see a next run time.
 
 `utilities/install-cos-update-reboot.sh` exists for adding the timer to a
-deployment built before this page attached it. That script prints a cloud-config
+deployment on a data disk that was built before this page attached it. That script prints a cloud-config
 and the command to apply it, and it runs from Cloud Shell, never on the
 instance, where nothing it writes would survive a reboot.
 
