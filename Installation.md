@@ -203,13 +203,13 @@ Then the instance, attaching it. This is the Caddy path, the default; the
 tags at the end are what open 80 and 443:
 
 ```
-gcloud compute instances create $INSTANCE --zone $ZONE --machine-type e2-micro --image-project cos-cloud --image-family $COS_FAMILY --boot-disk-size 10GB --boot-disk-type pd-standard --disk name=bwgc-data,device-name=bwgc-data,mode=rw,boot=no --metadata-from-file user-data=cloud-config.yaml --scopes compute-ro --tags http-server,https-server
+gcloud compute instances create $INSTANCE --zone $ZONE --machine-type e2-micro --image-project cos-cloud --image-family $COS_FAMILY --boot-disk-size 10GB --boot-disk-type pd-standard --disk name=bwgc-data,device-name=bwgc-data,mode=rw,boot=no --metadata-from-file user-data=cloud-config.yaml --metadata cos-update-strategy=update_enabled --scopes compute-ro --tags http-server,https-server
 ```
 
 On the tunnel path, leave the tags off. Nothing needs to reach the instance:
 
 ```
-gcloud compute instances create $INSTANCE --zone $ZONE --machine-type e2-micro --image-project cos-cloud --image-family $COS_FAMILY --boot-disk-size 10GB --boot-disk-type pd-standard --disk name=bwgc-data,device-name=bwgc-data,mode=rw,boot=no --metadata-from-file user-data=cloud-config.yaml --scopes compute-ro
+gcloud compute instances create $INSTANCE --zone $ZONE --machine-type e2-micro --image-project cos-cloud --image-family $COS_FAMILY --boot-disk-size 10GB --boot-disk-type pd-standard --disk name=bwgc-data,device-name=bwgc-data,mode=rw,boot=no --metadata-from-file user-data=cloud-config.yaml --metadata cos-update-strategy=update_enabled --scopes compute-ro
 ```
 
 What the less obvious flags do:
@@ -220,6 +220,7 @@ What the less obvious flags do:
 | `--disk name=bwgc-data,...,boot=no` | Attaches the vault disk. Created separately, so deleting the instance never deletes it. |
 | `device-name=bwgc-data` | Fixes the `/dev/disk/by-id/google-bwgc-data` path the mount relies on. |
 | `--metadata-from-file user-data=` | cloud-init mounts the data disk on every boot. |
+| `--metadata cos-update-strategy=update_enabled` | Turns on COS's own updates, off by default since milestone 117. Without it the reboot timer never finds an update to apply. |
 | `--tags http-server,https-server` | **Caddy path only**, the first command above. Adding the tags is what opens 80 and 443, not creating the rules in Step 6: a default GCP project already carries `default-allow-http` and `default-allow-https`, which target exactly these tags from anywhere. |
 | `--scopes compute-ro` | Lets the instance check whether its own milestone is still supported. |
 

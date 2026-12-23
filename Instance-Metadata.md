@@ -147,7 +147,7 @@ Regenerate the document and apply it as a whole. Do not hand-edit the value in t
 
 ```
 ./utilities/migrate-to-data-disk.sh --print-cloud-config > cloud-config.yaml
-gcloud compute instances add-metadata $INSTANCE --zone $ZONE --metadata-from-file user-data=cloud-config.yaml
+gcloud compute instances add-metadata $INSTANCE --zone $ZONE --metadata-from-file user-data=cloud-config.yaml --metadata cos-update-strategy=update_enabled
 ```
 
 `add-metadata` replaces the whole `user-data` key rather than merging into it. Save the current value first if you have edits worth keeping:

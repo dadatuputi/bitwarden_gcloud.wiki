@@ -93,7 +93,7 @@ Then generate the configuration, back up the current one, and apply it. Add `--d
 ```
 ./migrate-to-data-disk.sh --print-cloud-config > cloud-config.yaml
 gcloud compute instances describe $INSTANCE --zone $ZONE --format='value(metadata.items.user-data)' > user-data.backup
-gcloud compute instances add-metadata $INSTANCE --zone $ZONE --metadata-from-file user-data=cloud-config.yaml
+gcloud compute instances add-metadata $INSTANCE --zone $ZONE --metadata-from-file user-data=cloud-config.yaml --metadata cos-update-strategy=update_enabled
 ```
 
 If `add-metadata` reports `No change requested; skipping update`, compare the two:[¹⁰](#user-content-note-nochange)
