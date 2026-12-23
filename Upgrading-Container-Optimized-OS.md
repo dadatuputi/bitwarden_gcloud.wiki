@@ -491,7 +491,7 @@ upgrade-cos.sh
   --reboot-time HH:MM   OS update reboot window, default 06:00
   --delete-first        destroy the old instance first. THIS IS THE DEFAULT.
   --ssh-user USER       the login that owns the deployment, when it is not
-                        your local username (newer than v3.1.0)
+                        your local username (from v3.2.0)
   --yes                 skip prompts
 ```
 
